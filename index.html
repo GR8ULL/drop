@@ -431,7 +431,8 @@
       // =========================================================================
       // CONSTANTS & STATE
       // =========================================================================
-      const PEER_PREFIX = 'directdrop-p2p-v1-';
+      const PEER_PREFIX = 'gr8ull-drop-2026-';
+      const RECONNECT_DELAY_MS = 5000; // 5 sec pause before signaling retry
       const CHUNK_SIZE = 64 * 1024; // 64 KB chunks
       const MAX_BUFFERED_AMOUNT = 512 * 1024; // Pause sending when buffer > 512 KB
       const BUFFER_LOW_THRESHOLD = 128 * 1024; // Resume threshold
@@ -453,7 +454,11 @@
         unreadFiles: 0,
         unreadText: 0,
         activeMobileTab: 'files',
-        pendingAutoConnectCode: null
+        pendingAutoConnectCode: null,
+        reconnectTimer: null,
+        lastToastMessage: '',
+        lastToastTime: 0,
+        connectionTimeout: null
       };
 
       // =========================================================================
@@ -572,12 +577,24 @@
       }
 
       function showToast(message, type = 'info') {
+        const now = Date.now();
+        // Prevent duplicate spam notifications within 5 seconds
+        if (message === state.lastToastMessage && now - state.lastToastTime < 5000) {
+          return;
+        }
+        state.lastToastMessage = message;
+        state.lastToastTime = now;
+
         const colors = {
           info: 'bg-slate-900/95 border-sky-500/40 text-slate-100',
           success: 'bg-slate-900/95 border-emerald-500/50 text-emerald-200',
           error: 'bg-slate-900/95 border-rose-500/50 text-rose-200',
           warn: 'bg-slate-900/95 border-amber-500/50 text-amber-200'
         };
+        // Keep max 3 toasts on screen
+        while (el.toastContainer.children.length >= 3) {
+          el.toastContainer.firstElementChild.remove();
+        }
         const toast = document.createElement('div');
         toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
         toast.textContent = message;
@@ -731,7 +748,31 @@
       // =========================================================================
       // PEERJS INITIALIZATION & CONNECTION LOGIC
       // =========================================================================
+      function scheduleSignalingReconnect(peer) {
+        if (state.reconnectTimer || state.peer !== peer || peer.destroyed) return;
+        updateStatusUI('error', 'Нет связи с сервером (повтор через 5с)');
+        state.reconnectTimer = setTimeout(() => {
+          state.reconnectTimer = null;
+          if (state.peer !== peer || peer.destroyed) return;
+          updateStatusUI('waiting', 'Переподключение к серверу...');
+          if (peer.open === false && !peer.id) {
+            // Socket never completed registration; recreate peer with same 4-digit code
+            initPeer(state.myCode);
+          } else if (peer.disconnected) {
+            try {
+              peer.reconnect();
+            } catch {
+              initPeer(state.myCode);
+            }
+          }
+        }, RECONNECT_DELAY_MS);
+      }
+
       function initPeer(customCode = null) {
+        if (state.reconnectTimer) {
+          clearTimeout(state.reconnectTimer);
+          state.reconnectTimer = null;
+        }
         if (state.peer) {
           try { state.peer.destroy(); } catch {}
           state.peer = null;
@@ -739,11 +780,12 @@
 
         state.myCode = customCode || generateRoomCode();
         renderRoomCodeAndQR(state.myCode);
-        updateStatusUI('waiting', 'Регистрация в сети...');
+        updateStatusUI('waiting', 'Подключение к серверу...');
 
         const peerId = PEER_PREFIX + state.myCode;
         const peer = new Peer(peerId, {
           debug: 1,
+          secure: true,
           config: {
             iceServers: [
               { urls: 'stun:stun.l.google.com:19302' },
@@ -757,7 +799,14 @@
         state.peer = peer;
 
         peer.on('open', () => {
-          updateStatusUI('waiting', 'Ожидание подключения');
+          if (state.peer !== peer) return;
+          if (state.reconnectTimer) {
+            clearTimeout(state.reconnectTimer);
+            state.reconnectTimer = null;
+          }
+          if (!state.isConnected) {
+            updateStatusUI('waiting', 'Ожидание подключения');
+          }
           if (state.pendingAutoConnectCode) {
             const code = state.pendingAutoConnectCode;
             state.pendingAutoConnectCode = null;
@@ -769,38 +818,56 @@
         });
 
         peer.on('connection', (incomingConn) => {
+          if (state.peer !== peer) return;
           if (state.conn && state.isConnected) {
-            // Replace or reject? Let's close old and accept new if user reconnects
             try { state.conn.close(); } catch {}
           }
           setupConnection(incomingConn);
         });
 
         peer.on('error', (err) => {
+          if (state.peer !== peer) return;
           console.error('PeerJS error:', err);
+
           if (err.type === 'unavailable-id') {
             // Collision on 4-digit code — silently pick another one
             initPeer(generateRoomCode());
             return;
           }
+
           if (err.type === 'peer-unavailable') {
-            showToast('Устройство с таким кодом не найдено в сети', 'error');
-            updateStatusUI('waiting', 'Ожидание подключения');
+            if (state.connectionTimeout) {
+              clearTimeout(state.connectionTimeout);
+              state.connectionTimeout = null;
+            }
+            if (state.conn && !state.isConnected) {
+              try { state.conn.close(); } catch {}
+              state.conn = null;
+            }
+            updateStatusUI('waiting', 'Устройство не найдено');
+            showToast('Устройство с таким кодом не найдено в сети', 'warn');
             return;
           }
-          if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-            showToast('Проблема с сигнальным сервером. Переподключение...', 'warn');
-            updateStatusUI('error', 'Нет связи с сервером');
+
+          if (
+            err.type === 'network' ||
+            err.type === 'server-error' ||
+            err.type === 'socket-error' ||
+            err.type === 'socket-closed'
+          ) {
+            // Single status indicator + 5-second cooldown retry without toast spam
+            scheduleSignalingReconnect(peer);
             return;
           }
-          showToast('Ошибка соединения: ' + (err.message || err.type), 'error');
-          updateStatusUI('waiting', 'Ожидание подключения');
+
+          if (!state.isConnected) {
+            updateStatusUI('error', 'Ошибка подключения');
+          }
         });
 
         peer.on('disconnected', () => {
-          if (!peer.destroyed) {
-            try { peer.reconnect(); } catch {}
-          }
+          if (state.peer !== peer || peer.destroyed) return;
+          scheduleSignalingReconnect(peer);
         });
       }
 
@@ -815,8 +882,8 @@
           showToast('Нельзя подключиться к собственному коду', 'warn');
           return;
         }
-        if (!state.peer || state.peer.destroyed) {
-          showToast('Peer ещё инициализируется, подождите секунду', 'warn');
+        if (!state.peer || state.peer.destroyed || state.peer.disconnected || !state.peer.open) {
+          showToast('Ожидается подключение к сигнальному серверу...', 'warn');
           return;
         }
 
@@ -831,18 +898,24 @@
       }
 
       function setupConnection(conn) {
+        if (state.connectionTimeout) {
+          clearTimeout(state.connectionTimeout);
+        }
         state.conn = conn;
 
         const connectionTimeout = setTimeout(() => {
           if (!state.isConnected && state.conn === conn) {
+            state.conn = null;
             showToast('Не удалось установить прямой канал P2P (таймаут)', 'error');
             try { conn.close(); } catch {}
             updateStatusUI('waiting', 'Ожидание подключения');
           }
         }, 15000);
+        state.connectionTimeout = connectionTimeout;
 
         conn.on('open', () => {
           clearTimeout(connectionTimeout);
+          state.connectionTimeout = null;
           state.isConnected = true;
 
           // Configure underlying RTCDataChannel
