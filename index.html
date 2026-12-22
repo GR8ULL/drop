@@ -4,185 +4,193 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>DirectDrop P2P — Мгновенная передача файлов и текста</title>
-  <meta name="theme-color" content="#070B14" />
+  <meta name="theme-color" content="#070b14" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS v4 Browser CDN -->
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-  <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
 
-    :root {
-      color-scheme: dark;
+  <!-- MQTT over WebSocket & Local QR Code generator -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.17.0/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style type="text/tailwindcss">
+    @theme {
+      --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background-color: #070B14;
-      color: #E2E8F0;
-      -webkit-tap-highlight-color: transparent;
+    html, body {
+      background-color: #060a13;
+      color: #e2e8f0;
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
     }
 
-    .font-mono-code {
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    /* Ambient deep-graphite + cyan-emerald backdrop */
+    .app-backdrop {
+      background:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(14, 165, 233, 0.16), transparent 70%),
+        radial-gradient(ellipse 55% 40% at 85% 15%, rgba(16, 185, 129, 0.10), transparent 70%),
+        linear-gradient(180deg, #070b14 0%, #050810 100%);
     }
 
-    /* Ambient Neon Glows */
-    .bg-mesh {
-      background-image:
-        radial-gradient(circle at 15% 10%, rgba(14, 165, 233, 0.12) 0%, transparent 40%),
-        radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.10) 0%, transparent 40%),
-        radial-gradient(circle at 50% 90%, rgba(56, 189, 248, 0.06) 0%, transparent 50%);
+    .glass-card {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.88) 0%, rgba(11, 17, 32, 0.94) 100%);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
 
-    /* Custom Scrollbar */
+    .dropzone-active {
+      border-color: #38bdf8 !important;
+      background: rgba(14, 165, 233, 0.08) !important;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15), inset 0 0 32px rgba(14, 165, 233, 0.08);
+    }
+
+    /* Custom subtle scrollbars */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
     }
     ::-webkit-scrollbar-track {
       background: rgba(15, 23, 42, 0.4);
+      border-radius: 999px;
     }
     ::-webkit-scrollbar-thumb {
-      background: rgba(51, 65, 85, 0.8);
-      border-radius: 9999px;
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 999px;
     }
     ::-webkit-scrollbar-thumb:hover {
-      background: rgba(56, 189, 248, 0.6);
+      background: rgba(148, 163, 184, 0.55);
     }
 
-    /* Dropzone pulse animation */
-    .dropzone-active {
-      border-color: #38BDF8 !important;
-      background-color: rgba(14, 165, 233, 0.10) !important;
-      box-shadow: 0 0 30px rgba(56, 189, 248, 0.18);
-    }
-
-    /* Smooth progress bar */
-    .progress-bar-fill {
-      transition: width 0.12s linear;
-    }
-
-    /* Toggle Switch */
-    .toggle-checkbox:checked {
-      right: 0;
-      border-color: #10B981;
-    }
-    .toggle-checkbox:checked + .toggle-label {
-      background-color: #10B981;
-    }
-
-    @keyframes pulse-ring {
-      0% { transform: scale(0.9); opacity: 0.9; }
-      70% { transform: scale(1.8); opacity: 0; }
-      100% { transform: scale(1.8); opacity: 0; }
-    }
-    .status-pulse::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border-radius: 9999px;
-      background: inherit;
-      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    #qrContainer img, #qrContainer canvas,
+    #qrModalContainer img, #qrModalContainer canvas {
+      display: block;
+      margin: 0 auto;
+      border-radius: 6px;
     }
   </style>
 </head>
-<body class="min-h-screen bg-mesh selection:bg-sky-500/30 selection:text-sky-200 flex flex-col">
+<body class="app-backdrop min-h-screen text-slate-200 selection:bg-sky-500/30 selection:text-sky-100">
 
-  <!-- Top Header -->
-  <header class="sticky top-0 z-30 backdrop-blur-xl bg-[#070B14]/80 border-b border-slate-800/80">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <!-- Brand -->
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 border border-sky-400/30 flex items-center justify-center shadow-[0_0_20px_rgba(56,189,248,0.15)]">
-          <svg class="w-5 h-5 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex flex-col gap-5 min-h-screen">
+
+    <!-- TOP HEADER -->
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/15 border border-sky-400/30 flex items-center justify-center shadow-[0_0_25px_rgba(14,165,233,0.2)] shrink-0">
+          <svg class="w-5 h-5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
         </div>
         <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">DirectDrop <span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-emerald-400">P2P</span></h1>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-800/90 text-slate-300 border border-slate-700/70">WebRTC • Без сжатия</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              DirectDrop <span class="bg-gradient-to-r from-sky-400 to-emerald-400 bg-clip-text text-transparent">P2P</span>
+            </h1>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80">
+              WebRTC • Без сжатия
+            </span>
           </div>
-          <p class="text-xs text-slate-400 hidden sm:block">Прямой канал устройство ↔ устройство без сервера</p>
+          <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Прямой канал устройство ↔ устройство без сервера</p>
         </div>
       </div>
 
-      <!-- Status & Sound Toggle -->
-      <div class="flex items-center gap-2 sm:gap-3 ml-auto">
-        <!-- Connection Status Badge -->
-        <div id="status-badge" class="flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-slate-900/90 border border-slate-700/80 text-xs sm:text-sm font-medium transition-all duration-300">
-          <span id="status-dot" class="relative w-2.5 h-2.5 rounded-full bg-amber-400 status-pulse"></span>
-          <span id="status-text" class="text-slate-200">Инициализация...</span>
-          <span id="remote-device-pill" class="hidden items-center gap-1 pl-2 ml-1 border-l border-slate-700 text-emerald-300 font-semibold"></span>
+      <!-- Status Pill & Utility Buttons -->
+      <div class="flex items-center gap-2 ml-auto">
+        <div id="statusBadge" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-amber-950/40 text-amber-300 border border-amber-500/30 transition-all duration-300">
+          <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+          <span id="statusText">Подключение к сигналингу...</span>
         </div>
 
-        <!-- Sound Toggle -->
-        <button id="sound-toggle-btn" type="button" title="Звуковой сигнал при подключении"
-          class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-sky-400 transition-colors cursor-pointer">
-          <svg id="sound-icon-on" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+        <button id="helpBtn" type="button" title="Как работает в РФ без VPN и настройки"
+          class="w-10 h-10 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer">
+          <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
           </svg>
-          <svg id="sound-icon-off" class="w-5 h-5 hidden text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+        </button>
+
+        <button id="soundToggleBtn" type="button" title="Звуковые уведомления"
+          class="w-10 h-10 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer">
+          <svg id="soundIconOn" class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="soundIconOff" class="w-4.5 h-4.5 hidden text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
           </svg>
         </button>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <!-- Main Content -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6">
-
-    <!-- Section 1: Connection Panel -->
-    <section id="connection-panel" class="rounded-2xl bg-[#0D1322]/90 border border-slate-800/90 p-4 sm:p-6 shadow-xl backdrop-blur-md transition-all">
+    <!-- TOP CARD: QR & ROOM CONNECTION -->
+    <section class="glass-card rounded-2xl p-5 sm:p-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
 
-        <!-- My Room Code + QR -->
-        <div class="lg:col-span-6 flex flex-col sm:flex-row items-center gap-5 pb-5 lg:pb-0 border-b lg:border-b-0 lg:border-r border-slate-800/80 lg:pr-6">
-          <!-- QR Canvas Container -->
-          <div class="relative group shrink-0">
-            <div class="p-2.5 rounded-2xl bg-white shadow-[0_0_25px_rgba(56,189,248,0.12)] border border-sky-400/30">
-              <canvas id="qr-canvas" width="128" height="128" class="block w-[116px] h-[116px] sm:w-[128px] sm:h-[128px] rounded-lg"></canvas>
+        <!-- Left Column: My Room + QR -->
+        <div class="lg:col-span-6 flex flex-col sm:flex-row items-center sm:items-start gap-5 lg:pr-6 lg:border-r lg:border-slate-800/90">
+          <!-- QR Box -->
+          <div class="relative shrink-0 group">
+            <div id="qrBoxClickable" class="bg-white p-2.5 rounded-2xl shadow-lg cursor-pointer transition transform group-hover:scale-[1.02]">
+              <div id="qrContainer" class="w-[132px] h-[132px] flex items-center justify-center"></div>
             </div>
-            <button id="qr-zoom-btn" type="button" title="Увеличить QR-код"
-              class="absolute -bottom-2 -right-2 p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-sky-400 hover:border-sky-500/50 shadow-lg transition cursor-pointer">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
+            <button id="zoomQrBtn" type="button" title="Увеличить QR-код"
+              class="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-slate-800 hover:bg-sky-600 text-slate-200 border border-slate-600/80 flex items-center justify-center shadow-md transition cursor-pointer">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <path d="m21 21-4.3-4.3"/>
+                <path d="M11 8v6"/>
+                <path d="M8 11h6"/>
               </svg>
             </button>
           </div>
 
-          <!-- Room Code Details -->
-          <div class="flex-1 text-center sm:text-left space-y-2 w-full">
-            <div class="flex items-center justify-center sm:justify-start gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">Ваш код комнаты</span>
-              <span id="local-device-tag" class="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/70"></span>
+          <!-- Room Info -->
+          <div class="flex-1 text-center sm:text-left">
+            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              <span class="text-xs font-bold tracking-wider uppercase text-sky-400">ВАШ КОД КОМНАТЫ</span>
+              <span id="myDeviceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80">
+                <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="2" y="3" width="20" height="14" rx="2"/>
+                  <path d="M8 21h8M12 17v4"/>
+                </svg>
+                <span>ПК</span>
+              </span>
             </div>
 
-            <div class="flex items-center justify-center sm:justify-start gap-3">
-              <div id="my-code-display"
-                class="font-mono-code text-4xl sm:text-5xl font-bold tracking-[0.22em] text-white select-all drop-shadow-[0_0_12px_rgba(56,189,248,0.25)]">
-                ----
-              </div>
+            <div id="roomCodeDisplay" class="font-mono text-4xl sm:text-[42px] font-extrabold tracking-[0.22em] text-white mt-1.5 mb-2 select-all">
+              ----
             </div>
 
-            <p class="text-xs text-slate-400 leading-relaxed">
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-md">
               Наведите камеру телефона на QR-код или введите эти 4 цифры на другом устройстве.
             </p>
 
-            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
-              <button id="copy-link-btn" type="button"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 hover:border-sky-500/40 text-xs font-medium text-slate-200 transition cursor-pointer">
-                <svg class="w-3.5 h-3.5 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 mt-4">
+              <button id="copyLinkBtn" type="button"
+                class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-700/80 transition cursor-pointer">
+                <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
                 </svg>
-                <span>Копировать ссылку</span>
+                <span id="copyLinkLabel">Копировать ссылку</span>
               </button>
-              <button id="regen-code-btn" type="button"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 hover:border-slate-600 text-xs font-medium text-slate-300 transition cursor-pointer">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+
+              <button id="newCodeBtn" type="button"
+                class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/80 transition cursor-pointer">
+                <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                  <path d="M3 3v5h5"/>
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                  <path d="M16 16h5v5"/>
                 </svg>
                 <span>Новый код</span>
               </button>
@@ -190,372 +198,417 @@
           </div>
         </div>
 
-        <!-- Connect to Remote Peer -->
-        <div class="lg:col-span-6 flex flex-col justify-center space-y-3">
-          <div class="flex items-center justify-between">
-            <label for="remote-code-input" class="text-xs font-semibold uppercase tracking-wider text-emerald-400">
-              Подключиться к устройству
-            </label>
-            <button id="disconnect-btn" type="button"
-              class="hidden items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-rose-300 transition cursor-pointer">
-              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-              Разорвать связь
-            </button>
+        <!-- Right Column: Connect to Peer -->
+        <div class="lg:col-span-6 lg:pl-2">
+          <div class="flex items-center justify-between mb-2.5">
+            <span class="text-xs font-bold tracking-wider uppercase text-emerald-400">ПОДКЛЮЧИТЬСЯ К УСТРОЙСТВУ</span>
+            <span id="activeRoomLabel" class="hidden text-xs font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-md"></span>
           </div>
 
-          <form id="connect-form" class="flex flex-col sm:flex-row gap-3">
-            <div class="relative flex-1">
-              <input id="remote-code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"
-                placeholder="Код (4 цифры)"
-                class="w-full h-14 px-4 rounded-xl bg-slate-950/90 border border-slate-700/90 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 outline-none font-mono-code text-2xl tracking-[0.35em] text-center sm:text-left text-white placeholder:text-slate-600 placeholder:text-base placeholder:tracking-normal transition" />
-            </div>
-            <button id="connect-btn" type="submit"
-              class="h-14 px-7 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 active:scale-[0.98] text-slate-950 font-bold text-base shadow-[0_0_24px_rgba(14,165,233,0.28)] disabled:opacity-50 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer shrink-0">
-              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          <form id="connectForm" class="flex flex-col sm:flex-row gap-3">
+            <input id="targetCodeInput" type="text" inputmode="numeric" maxlength="4" autocomplete="off"
+              placeholder="Код (4 цифры)"
+              class="flex-1 bg-[#070b14]/90 border border-slate-700/90 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-4 py-3 text-base sm:text-lg font-mono font-semibold tracking-widest text-white placeholder:text-slate-500 placeholder:font-sans placeholder:tracking-normal placeholder:font-normal outline-none transition" />
+
+            <button id="connectBtn" type="submit"
+              class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm sm:text-base text-slate-950 bg-gradient-to-r from-sky-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 active:scale-[0.99] shadow-[0_6px_25px_-5px_rgba(16,185,129,0.45)] transition cursor-pointer shrink-0">
+              <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
               </svg>
-              <span>Подключиться</span>
+              <span id="connectBtnText">Подключиться</span>
             </button>
           </form>
 
-          <p id="connect-hint" class="text-xs text-slate-400">
-            Соединение устанавливается напрямую через WebRTC DataChannel. Данные не проходят через сторонние серверы.
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Соединение устанавливается напрямую через WebRTC DataChannel. Данные не проходят через сторонние серверы.
+            </p>
+          </div>
         </div>
 
       </div>
     </section>
 
-    <!-- Mobile Quick Tabs (visible on < lg screens) -->
-    <div class="lg:hidden grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-900/90 border border-slate-800">
-      <button id="tab-files-btn" type="button"
-        class="py-2.5 px-3 rounded-lg text-sm font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 transition flex items-center justify-center gap-2 cursor-pointer">
-        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-        </svg>
-        <span>Файлы</span>
-        <span id="mobile-files-badge" class="hidden px-1.5 py-0.2 rounded-full text-[11px] bg-sky-500 text-slate-950 font-bold">0</span>
-      </button>
-      <button id="tab-text-btn" type="button"
-        class="py-2.5 px-3 rounded-lg text-sm font-semibold text-slate-400 hover:text-slate-200 transition flex items-center justify-center gap-2 cursor-pointer">
-        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-        </svg>
-        <span>Текст и ссылки</span>
-        <span id="mobile-text-badge" class="hidden px-1.5 py-0.2 rounded-full text-[11px] bg-emerald-500 text-slate-950 font-bold">0</span>
-      </button>
-    </div>
+    <!-- BOTTOM 2-COLUMN WORKSPACE -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
 
-    <!-- Main Workspace: Files (Left 7 cols) + Text Messenger (Right 5 cols) -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-
-      <!-- SECTION 2: File Transfer (Unlimited Size Chunking) -->
-      <section id="files-workspace" class="lg:col-span-7 space-y-5">
-        <div class="rounded-2xl bg-[#0D1322]/90 border border-slate-800/90 p-4 sm:p-6 shadow-xl backdrop-blur-md space-y-5">
-
-          <!-- Header + Auto-Save Toggle -->
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-                Передача любых файлов
-              </h2>
-              <p class="text-xs text-slate-400 mt-0.5">Чанки по 64 КБ • Оригинальное качество • Без лимита размера</p>
+      <!-- LEFT COLUMN: FILE & FOLDER TRANSFER -->
+      <section class="lg:col-span-7 glass-card rounded-2xl p-5 sm:p-6 flex flex-col">
+        <!-- Card Header -->
+        <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]"></span>
+              <h2 class="text-base sm:text-lg font-bold text-white">Передача любых файлов</h2>
             </div>
-
-            <!-- Auto-save incoming files toggle -->
-            <label class="inline-flex items-center gap-2.5 cursor-pointer select-none bg-slate-900/90 border border-slate-800 px-3 py-2 rounded-xl">
-              <span class="text-xs font-medium text-slate-300">Авто-сохранение</span>
-              <div class="relative inline-block w-10 align-middle select-none">
-                <input type="checkbox" id="autosave-toggle" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 border-slate-600 appearance-none cursor-pointer transition-all duration-200 right-5 top-0" />
-                <span class="toggle-label block overflow-hidden h-5 rounded-full bg-slate-700 cursor-pointer transition-colors duration-200"></span>
-              </div>
-            </label>
+            <p class="text-xs text-slate-400 mt-1">Чанки по 64 КБ • Оригинальное качество • Без лимита размера</p>
           </div>
 
-          <!-- Adaptive Drag & Drop Zone + Mobile-friendly buttons -->
-          <div id="dropzone"
-            class="relative rounded-2xl border-2 border-dashed border-slate-700/90 bg-slate-950/50 hover:border-sky-500/60 hover:bg-slate-900/60 transition-all duration-200 p-6 sm:p-8 text-center flex flex-col items-center justify-center gap-4">
+          <!-- Auto-save toggle -->
+          <label class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700/80 cursor-pointer select-none">
+            <span class="text-xs font-medium text-slate-300">Авто-сохранение</span>
+            <input id="autoSaveToggle" type="checkbox" class="sr-only peer" checked />
+            <div class="relative w-9 h-5 bg-slate-700 rounded-full peer peer-checked:bg-sky-500 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+          </label>
+        </div>
 
-            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-500/15 to-emerald-500/15 border border-sky-400/25 flex items-center justify-center">
-              <svg class="w-8 h-8 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+        <!-- Drag & Drop Zone -->
+        <div id="dropZone"
+          class="border-2 border-dashed border-slate-700/80 hover:border-sky-500/60 bg-[#080d19]/70 rounded-2xl p-6 sm:p-8 text-center transition-all duration-200 flex flex-col items-center justify-center">
+          <div class="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-400/20 flex items-center justify-center mb-3.5 text-sky-400">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+              <path d="M12 12v9"/>
+              <path d="m16 16-4-4-4 4"/>
+            </svg>
+          </div>
+
+          <h3 class="text-base font-bold text-white">Перетащите файлы или папки сюда</h3>
+          <p class="text-xs text-slate-400 mt-1 max-w-md">
+            Фото в оригинале, видео .mp4, архивы .zip, .apk, .pdf — пачкой без сжатия
+          </p>
+
+          <div class="flex flex-wrap items-center justify-center gap-3 mt-5">
+            <button id="selectFilesBtn" type="button"
+              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 shadow-[0_6px_20px_-5px_rgba(14,165,233,0.5)] transition cursor-pointer">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                <path d="M12 5v14M5 12h14"/>
               </svg>
-            </div>
+              <span>Выбрать файлы / галерею</span>
+            </button>
 
-            <div class="space-y-1">
-              <p class="text-sm sm:text-base font-semibold text-slate-100">
-                Перетащите файлы или папки сюда
-              </p>
-              <p class="text-xs text-slate-400">
-                Фото в оригинале, видео .mp4, архивы .zip, .apk, .pdf — пачкой без сжатия
-              </p>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-center gap-3 w-full sm:w-auto pt-1">
-              <button id="pick-files-btn" type="button"
-                class="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 font-bold text-sm shadow-[0_0_20px_rgba(56,189,248,0.25)] transition flex items-center justify-center gap-2 cursor-pointer">
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-                </svg>
-                <span>Выбрать файлы / галерею</span>
-              </button>
-
-              <button id="pick-folder-btn" type="button"
-                class="hidden sm:inline-flex min-h-[48px] px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm transition items-center justify-center gap-2 cursor-pointer">
-                <svg class="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-                </svg>
-                <span>Выбрать папку</span>
-              </button>
-            </div>
-
-            <input id="file-input" type="file" multiple class="hidden" />
-            <input id="folder-input" type="file" webkitdirectory directory multiple class="hidden" />
-          </div>
-
-          <!-- Transfers List Header -->
-          <div class="flex items-center justify-between pt-1">
-            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Очередь и история файлов (<span id="transfers-count">0</span>)
-            </span>
-            <button id="clear-transfers-btn" type="button"
-              class="hidden text-xs text-slate-400 hover:text-rose-400 transition cursor-pointer">
-              Очистить завершённые
+            <button id="selectFolderBtn" type="button"
+              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-slate-200 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 transition cursor-pointer">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>
+              </svg>
+              <span>Выбрать папку</span>
             </button>
           </div>
 
-          <!-- Transfers Container -->
-          <div id="transfers-list" class="space-y-3 max-h-[460px] overflow-y-auto pr-1">
-            <div id="transfers-empty" class="py-8 text-center rounded-xl bg-slate-950/40 border border-slate-800/60">
-              <p class="text-sm text-slate-500">Здесь появятся отправленные и полученные файлы</p>
-            </div>
-          </div>
+          <!-- Hidden Inputs -->
+          <input id="fileInput" type="file" multiple class="hidden" />
+          <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" />
+        </div>
 
+        <!-- Queue Header -->
+        <div class="flex items-center justify-between mt-5 mb-3">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">
+            ОЧЕРЕДЬ И ИСТОРИЯ ФАЙЛОВ (<span id="queueCount">0</span>)
+          </span>
+          <button id="clearDoneBtn" type="button" class="hidden text-xs text-slate-400 hover:text-sky-400 transition cursor-pointer">
+            Очистить завершённые
+          </button>
+        </div>
+
+        <!-- File List -->
+        <div id="fileQueueList" class="flex-1 flex flex-col gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+          <div id="fileEmptyHint" class="text-xs text-slate-500 py-4 text-center border border-slate-800/70 rounded-xl bg-slate-900/30">
+            Пока нет передач. Подключите второе устройство и выберите файлы.
+          </div>
         </div>
       </section>
 
-      <!-- SECTION 3: Text & Clipboard Messenger -->
-      <section id="text-workspace" class="hidden lg:block lg:col-span-5">
-        <div class="rounded-2xl bg-[#0D1322]/90 border border-slate-800/90 p-4 sm:p-6 shadow-xl backdrop-blur-md flex flex-col h-[620px] lg:h-[650px]">
-
-          <!-- Header -->
-          <div class="flex items-center justify-between pb-4 border-b border-slate-800/80">
-            <div>
-              <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                Текст и буфер обмена
-              </h2>
-              <p class="text-xs text-slate-400 mt-0.5">Ссылки, заметки, пароли, фрагменты кода</p>
+      <!-- RIGHT COLUMN: TEXT & CLIPBOARD -->
+      <section class="lg:col-span-5 glass-card rounded-2xl p-5 sm:p-6 flex flex-col">
+        <!-- Card Header -->
+        <div class="pb-3.5 border-b border-slate-800/80">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]"></span>
+              <h2 class="text-base sm:text-lg font-bold text-white">Текст и буфер обмена</h2>
             </div>
-            <button id="clear-chat-btn" type="button" title="Очистить историю сообщений"
-              class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-xs text-slate-400 hover:text-rose-400 border border-slate-700/70 transition cursor-pointer">
+            <button id="clearChatBtn" type="button" class="hidden text-xs text-slate-400 hover:text-slate-200 transition cursor-pointer">
               Очистить
             </button>
           </div>
-
-          <!-- Messages Feed -->
-          <div id="messages-feed" class="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
-            <div id="messages-empty" class="h-full flex flex-col items-center justify-center text-center px-4">
-              <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mb-3">
-                <svg class="w-6 h-6 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-              </div>
-              <p class="text-sm text-slate-400 font-medium">Сообщений пока нет</p>
-              <p class="text-xs text-slate-500 mt-1">Отправьте текст, ссылку или код — они мгновенно появятся на другом устройстве</p>
-            </div>
-          </div>
-
-          <!-- Input Composer -->
-          <form id="text-form" class="pt-3 border-t border-slate-800/80 space-y-2.5">
-            <div class="relative">
-              <textarea id="text-input" rows="3" placeholder="Вставьте ссылку, заметку или код... (Enter — отправить)"
-                class="w-full p-3.5 pr-12 rounded-xl bg-slate-950/90 border border-slate-700/90 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 outline-none text-sm text-white placeholder:text-slate-500 resize-none transition"></textarea>
-              <button id="paste-btn" type="button" title="Вставить из буфера обмена"
-                class="absolute right-2.5 top-2.5 p-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-emerald-400 border border-slate-700 transition cursor-pointer">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                </svg>
-              </button>
-            </div>
-
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-[11px] text-slate-500 hidden sm:inline">Shift + Enter для переноса строки</span>
-              <button id="send-text-btn" type="submit"
-                class="w-full sm:w-auto ml-auto min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-bold text-sm shadow-[0_0_20px_rgba(16,185,129,0.22)] transition flex items-center justify-center gap-2 cursor-pointer">
-                <span>Отправить</span>
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                </svg>
-              </button>
-            </div>
-          </form>
-
+          <p class="text-xs text-slate-400 mt-1">Ссылки, заметки, пароли, фрагменты кода</p>
         </div>
+
+        <!-- Messages Container -->
+        <div id="chatMessages" class="flex-1 my-4 flex flex-col gap-3 min-h-[230px] max-h-[400px] overflow-y-auto pr-1">
+          <!-- Empty state -->
+          <div id="chatEmptyState" class="flex-1 flex flex-col items-center justify-center text-center px-4 py-8">
+            <div class="w-11 h-11 rounded-2xl bg-slate-800/80 border border-slate-700/70 flex items-center justify-center text-slate-400 mb-3">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                <path d="M8 10h.01M12 10h.01M16 10h.01"/>
+              </svg>
+            </div>
+            <p class="text-sm font-semibold text-slate-300">Сообщений пока нет</p>
+            <p class="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
+              Отправьте текст, ссылку или код — они мгновенно появятся на другом устройстве
+            </p>
+          </div>
+        </div>
+
+        <!-- Composer -->
+        <form id="chatForm" class="mt-auto pt-3 border-t border-slate-800/80 flex flex-col gap-2.5">
+          <div class="relative">
+            <textarea id="chatInput" rows="2"
+              placeholder="Вставьте ссылку, пароль или текст (Enter — отправить)..."
+              class="w-full bg-[#070b14]/90 border border-slate-700/90 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none resize-none transition"></textarea>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <button id="pasteSendBtn" type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 border border-slate-700/80 transition cursor-pointer">
+              <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+              </svg>
+              <span>Вставить</span>
+            </button>
+
+            <button id="sendChatBtn" type="submit"
+              class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-950 bg-gradient-to-r from-emerald-400 to-sky-400 hover:from-emerald-300 hover:to-sky-300 shadow-[0_4px_18px_-4px_rgba(16,185,129,0.45)] transition cursor-pointer">
+              <span>Отправить</span>
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m22 2-7 20-4-9-9-4Z"/>
+                <path d="M22 2 11 13"/>
+              </svg>
+            </button>
+          </div>
+        </form>
       </section>
 
-    </div>
-  </main>
+    </main>
+  </div>
 
-  <!-- QR Zoom Modal -->
-  <div id="qr-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-    <div class="bg-[#0D1322] border border-slate-700 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-white">Сканируйте камерой телефона</h3>
-        <button id="qr-modal-close" type="button" class="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+  <!-- MODAL: ZOOMED QR -->
+  <div id="qrModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="glass-card rounded-2xl p-6 max-w-sm w-full text-center relative">
+      <button id="closeQrModalBtn" type="button"
+        class="absolute top-3.5 right-3.5 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer">
+        ✕
+      </button>
+      <h3 class="text-base font-bold text-white mb-1">Сканируйте камерой телефона</h3>
+      <p class="text-xs text-slate-400 mb-4">Страница откроется и автоматически подключится к комнате</p>
+      <div class="bg-white p-4 rounded-2xl inline-block shadow-xl mb-4">
+        <div id="qrModalContainer" class="w-[220px] h-[220px] flex items-center justify-center"></div>
       </div>
-      <div class="inline-block p-4 rounded-2xl bg-white">
-        <canvas id="qr-modal-canvas" width="240" height="240" class="block w-[220px] h-[220px]"></canvas>
+      <div id="qrModalCode" class="font-mono text-3xl font-extrabold tracking-[0.25em] text-sky-400 mb-4">----</div>
+      <button id="qrModalCopyBtn" type="button"
+        class="w-full py-2.5 rounded-xl text-sm font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer">
+        Копировать ссылку-приглашение
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL: RF TIPS & SIGNALING BROKER SETTINGS -->
+  <div id="helpModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
+    <div class="glass-card rounded-2xl p-6 max-w-xl w-full relative my-8">
+      <button id="closeHelpModalBtn" type="button"
+        class="absolute top-4 right-4 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer">
+        ✕
+      </button>
+
+      <div class="flex items-center gap-2.5 mb-3">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <h3 class="text-lg font-bold text-white">Стабильная работа P2P в РФ без VPN</h3>
       </div>
-      <div>
-        <div class="text-xs text-slate-400">Код комнаты</div>
-        <div id="qr-modal-code" class="font-mono-code text-3xl font-bold tracking-[0.25em] text-sky-400 mt-1">----</div>
+
+      <div class="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-sky-400 mb-1">1. Сигналинг через MQTT over WebSocket</p>
+          <p class="text-slate-400">
+            Вместо PeerJS (серверы которого часто недоступны в РФ) используется лёгкий обмен SDP/ICE через публичный MQTT-брокер по WSS.
+            Сами файлы идут <strong>напрямую</strong> между вашими устройствами по WebRTC и не попадают на брокер.
+          </p>
+          <div class="mt-3">
+            <label for="brokerSelect" class="block text-xs font-medium text-slate-300 mb-1.5">Активный MQTT-брокер сигналинга:</label>
+            <select id="brokerSelect"
+              class="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-sky-400">
+              <option value="0">HiveMQ (wss://broker.hivemq.com:8884/mqtt) — по умолчанию</option>
+              <option value="1">EMQX (wss://broker.emqx.io:8084/mqtt) — резервный, быстрый в РФ</option>
+              <option value="2">Mosquitto (wss://test.mosquitto.org:8081) — резервный №2</option>
+            </select>
+            <p class="text-[11px] text-slate-500 mt-1">Выбранный брокер автоматически прописывается в QR-ссылку (?room=XXXX&amp;b=...), чтобы телефон подключился туда же.</p>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-emerald-400 mb-1">2. NAT и STUN в российских сетях</p>
+          <p class="text-slate-400">
+            Встроен российский <code class="text-slate-200">stun:stun.yandex.ru:3478</code> + резервный <code class="text-slate-200">stun:stun.l.google.com:19302</code>.
+            Если оба устройства подключены к <strong>одному Wi-Fi</strong> или к <strong>точке доступа на телефоне</strong>, WebRTC соединяется по локальной сети на скорости до 50–100+ МБ/с, минуя ограничения сотовых операторов (симметричный NAT).
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-amber-400 mb-1">3. Передача гигабайтных файлов</p>
+          <p class="text-slate-400">
+            Отправка идёт ленивыми кусками по <strong>64 КБ</strong> с контролем переполнения буфера (<code class="text-slate-200">bufferedAmountLowThreshold</code>), поэтому вкладка не зависает. На iOS при отключении экрана браузер может ставить передачу на паузу — держите страницу открытой во время скачивания больших видео.
+          </p>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Toast Container -->
-  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none px-4 sm:px-0"></div>
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <script>
     (() => {
       'use strict';
 
-      // =========================================================================
-      // CONSTANTS & STATE
-      // =========================================================================
-      const PEER_PREFIX = 'gr8ull-drop-2026-';
-      const RECONNECT_DELAY_MS = 5000; // 5 sec pause before signaling retry
-      const CHUNK_SIZE = 64 * 1024; // 64 KB chunks
-      const MAX_BUFFERED_AMOUNT = 512 * 1024; // Pause sending when buffer > 512 KB
-      const BUFFER_LOW_THRESHOLD = 128 * 1024; // Resume threshold
-      const COMPACT_THRESHOLD = 32 * 1024 * 1024; // Compact ArrayBuffers into Blobs every 32 MB
+      // =====================================================================
+      // CONFIGURATION
+      // =====================================================================
+      const TOPIC_PREFIX = 'gr8ull-drop-2026/';
+      const CHUNK_SIZE = 64 * 1024; // 64 KB
+      const BUFFER_LOW_THRESHOLD = 256 * 1024; // 256 KB
+      const BUFFER_HIGH_LIMIT = 2 * 1024 * 1024; // 2 MB backpressure ceiling
+
+      const BROKERS = [
+        {
+          name: 'HiveMQ',
+          wss: 'wss://broker.hivemq.com:8884/mqtt',
+          ws: 'ws://broker.hivemq.com:8000/mqtt'
+        },
+        {
+          name: 'EMQX',
+          wss: 'wss://broker.emqx.io:8084/mqtt',
+          ws: 'ws://broker.emqx.io:8083/mqtt'
+        },
+        {
+          name: 'Mosquitto',
+          wss: 'wss://test.mosquitto.org:8081',
+          ws: 'ws://test.mosquitto.org:8080'
+        }
+      ];
+
+      const ICE_SERVERS = [
+        { urls: 'stun:stun.yandex.ru:3478' },
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ];
+
+      // =====================================================================
+      // STATE
+      // =====================================================================
+      const params = new URLSearchParams(window.location.search);
+      const urlRoomParam = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+      const urlBrokerParam = parseInt(params.get('b'), 10);
 
       const state = {
-        myCode: null,
-        peer: null,
-        conn: null,
-        isConnected: false,
-        soundEnabled: true,
-        autoSave: false,
+        peerId: 'dd_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+        myDevice: detectDeviceInfo(),
+        myRoomCode: generateRoomCode(),
+        activeRoomCode: null, // the room we are currently joined/listening to (either myRoomCode or remote code)
+        isJoiner: false,      // true if user entered/scanned someone else's room
+        brokerIndex: (!Number.isNaN(urlBrokerParam) && BROKERS[urlBrokerParam]) ? urlBrokerParam : 0,
+        manualBrokerChosen: !Number.isNaN(urlBrokerParam),
+        mqttClient: null,
+        mqttConnected: false,
+        pc: null,
+        dc: null,
+        remotePeerId: null,
         remoteDevice: null,
-        localDevice: detectDeviceInfo(),
+        pendingIceCandidates: [],
+        p2pConnected: false,
+        heartbeatTimer: null,
+        presenceTimer: null,
+        brokerConnectTimer: null,
+        soundEnabled: localStorage.getItem('dd_sound') !== '0',
+        autoSave: localStorage.getItem('dd_autosave') !== '0',
+        // Transfer queues
         sendQueue: [],
-        isSendingFile: false,
-        transfers: new Map(), // id -> transfer object
-        incomingFiles: new Map(), // id -> receiving state
-        unreadFiles: 0,
-        unreadText: 0,
-        activeMobileTab: 'files',
-        pendingAutoConnectCode: null,
-        reconnectTimer: null,
-        lastToastMessage: '',
-        lastToastTime: 0,
-        connectionTimeout: null
+        isSending: false,
+        transfers: new Map(), // id -> transfer record
+        receivingFile: null,  // currently streaming inbound file
+        chatMessages: []
       };
 
-      // =========================================================================
+      // =====================================================================
       // DOM ELEMENTS
-      // =========================================================================
+      // =====================================================================
       const el = {
-        statusBadge: document.getElementById('status-badge'),
-        statusDot: document.getElementById('status-dot'),
-        statusText: document.getElementById('status-text'),
-        remoteDevicePill: document.getElementById('remote-device-pill'),
-        localDeviceTag: document.getElementById('local-device-tag'),
-        soundToggleBtn: document.getElementById('sound-toggle-btn'),
-        soundIconOn: document.getElementById('sound-icon-on'),
-        soundIconOff: document.getElementById('sound-icon-off'),
+        statusBadge: document.getElementById('statusBadge'),
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        myDeviceBadge: document.getElementById('myDeviceBadge'),
+        roomCodeDisplay: document.getElementById('roomCodeDisplay'),
+        qrContainer: document.getElementById('qrContainer'),
+        qrBoxClickable: document.getElementById('qrBoxClickable'),
+        zoomQrBtn: document.getElementById('zoomQrBtn'),
+        copyLinkBtn: document.getElementById('copyLinkBtn'),
+        copyLinkLabel: document.getElementById('copyLinkLabel'),
+        newCodeBtn: document.getElementById('newCodeBtn'),
+        connectForm: document.getElementById('connectForm'),
+        targetCodeInput: document.getElementById('targetCodeInput'),
+        connectBtn: document.getElementById('connectBtn'),
+        connectBtnText: document.getElementById('connectBtnText'),
+        activeRoomLabel: document.getElementById('activeRoomLabel'),
 
-        qrCanvas: document.getElementById('qr-canvas'),
-        qrZoomBtn: document.getElementById('qr-zoom-btn'),
-        qrModal: document.getElementById('qr-modal'),
-        qrModalClose: document.getElementById('qr-modal-close'),
-        qrModalCanvas: document.getElementById('qr-modal-canvas'),
-        qrModalCode: document.getElementById('qr-modal-code'),
+        autoSaveToggle: document.getElementById('autoSaveToggle'),
+        dropZone: document.getElementById('dropZone'),
+        selectFilesBtn: document.getElementById('selectFilesBtn'),
+        selectFolderBtn: document.getElementById('selectFolderBtn'),
+        fileInput: document.getElementById('fileInput'),
+        folderInput: document.getElementById('folderInput'),
+        queueCount: document.getElementById('queueCount'),
+        clearDoneBtn: document.getElementById('clearDoneBtn'),
+        fileQueueList: document.getElementById('fileQueueList'),
+        fileEmptyHint: document.getElementById('fileEmptyHint'),
 
-        myCodeDisplay: document.getElementById('my-code-display'),
-        copyLinkBtn: document.getElementById('copy-link-btn'),
-        regenCodeBtn: document.getElementById('regen-code-btn'),
+        chatMessages: document.getElementById('chatMessages'),
+        chatEmptyState: document.getElementById('chatEmptyState'),
+        chatForm: document.getElementById('chatForm'),
+        chatInput: document.getElementById('chatInput'),
+        pasteSendBtn: document.getElementById('pasteSendBtn'),
+        clearChatBtn: document.getElementById('clearChatBtn'),
 
-        connectForm: document.getElementById('connect-form'),
-        remoteCodeInput: document.getElementById('remote-code-input'),
-        connectBtn: document.getElementById('connect-btn'),
-        disconnectBtn: document.getElementById('disconnect-btn'),
-        connectHint: document.getElementById('connect-hint'),
+        soundToggleBtn: document.getElementById('soundToggleBtn'),
+        soundIconOn: document.getElementById('soundIconOn'),
+        soundIconOff: document.getElementById('soundIconOff'),
 
-        tabFilesBtn: document.getElementById('tab-files-btn'),
-        tabTextBtn: document.getElementById('tab-text-btn'),
-        mobileFilesBadge: document.getElementById('mobile-files-badge'),
-        mobileTextBadge: document.getElementById('mobile-text-badge'),
-        filesWorkspace: document.getElementById('files-workspace'),
-        textWorkspace: document.getElementById('text-workspace'),
+        qrModal: document.getElementById('qrModal'),
+        closeQrModalBtn: document.getElementById('closeQrModalBtn'),
+        qrModalContainer: document.getElementById('qrModalContainer'),
+        qrModalCode: document.getElementById('qrModalCode'),
+        qrModalCopyBtn: document.getElementById('qrModalCopyBtn'),
 
-        autosaveToggle: document.getElementById('autosave-toggle'),
-        dropzone: document.getElementById('dropzone'),
-        pickFilesBtn: document.getElementById('pick-files-btn'),
-        pickFolderBtn: document.getElementById('pick-folder-btn'),
-        fileInput: document.getElementById('file-input'),
-        folderInput: document.getElementById('folder-input'),
-        transfersCount: document.getElementById('transfers-count'),
-        clearTransfersBtn: document.getElementById('clear-transfers-btn'),
-        transfersList: document.getElementById('transfers-list'),
-        transfersEmpty: document.getElementById('transfers-empty'),
+        helpBtn: document.getElementById('helpBtn'),
+        helpModal: document.getElementById('helpModal'),
+        closeHelpModalBtn: document.getElementById('closeHelpModalBtn'),
+        brokerSelect: document.getElementById('brokerSelect'),
 
-        textForm: document.getElementById('text-form'),
-        textInput: document.getElementById('text-input'),
-        pasteBtn: document.getElementById('paste-btn'),
-        sendTextBtn: document.getElementById('send-text-btn'),
-        messagesFeed: document.getElementById('messages-feed'),
-        messagesEmpty: document.getElementById('messages-empty'),
-        clearChatBtn: document.getElementById('clear-chat-btn'),
-
-        toastContainer: document.getElementById('toast-container')
+        toastContainer: document.getElementById('toastContainer')
       };
 
-      // =========================================================================
-      // UTILITIES: Device Detection, Formatting, XSS Escape, Linkify, Toast, Audio
-      // =========================================================================
+      // =====================================================================
+      // UTILITIES
+      // =====================================================================
       function detectDeviceInfo() {
         const ua = navigator.userAgent || '';
-        const isIPad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        const isMobile = /Android|webOS|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-        const type = isMobile ? 'Телефон' : (isIPad ? 'Планшет' : 'ПК');
-        let os = 'Устройство';
-        if (/iPhone|iPad|iPod/i.test(ua) || isIPad) os = 'iOS';
+        const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+        let os = '';
+        if (/Windows/i.test(ua)) os = 'Windows';
         else if (/Android/i.test(ua)) os = 'Android';
-        else if (/Windows/i.test(ua)) os = 'Windows';
+        else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
         else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
         else if (/Linux/i.test(ua)) os = 'Linux';
-        return { type, os, icon: isMobile ? '📱' : (isIPad ? '📱' : '💻') };
+
+        const kind = isMobile ? 'Телефон' : 'ПК';
+        const label = os ? `${kind} • ${os}` : kind;
+        return { isMobile, kind, os, label };
       }
 
       function generateRoomCode() {
         return String(Math.floor(1000 + Math.random() * 9000));
       }
 
-      function formatBytes(bytes) {
-        if (bytes === 0) return '0 Б';
-        const k = 1024;
-        const sizes = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 2)) + ' ' + sizes[i];
+      function formatSpacedCode(code) {
+        return code.split('').join(' ');
       }
 
-      function formatSpeed(bytesPerSec) {
-        if (!bytesPerSec || bytesPerSec <= 0) return '0.0 МБ/с';
-        const mbps = bytesPerSec / (1024 * 1024);
-        if (mbps < 0.1) {
-          return (bytesPerSec / 1024).toFixed(0) + ' КБ/с';
-        }
-        return mbps.toFixed(2) + ' МБ/с';
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 Б';
+        const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+        const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+        const val = bytes / Math.pow(1024, i);
+        return `${val >= 100 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
       }
 
       function escapeHtml(str) {
@@ -567,36 +620,32 @@
           .replace(/'/g, '&#39;');
       }
 
-      function linkifyText(rawText) {
-        const escaped = escapeHtml(rawText);
-        const urlRegex = /((https?:\/\/|www\.)[^\s<>"']+)/gi;
-        return escaped.replace(urlRegex, (match) => {
-          const href = match.startsWith('http') ? match : 'https://' + match;
-          return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline decoration-sky-400/50 hover:text-sky-300 break-all">${match}</a>`;
+      function linkifyHtml(str) {
+        const safe = escapeHtml(str);
+        return safe.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+          return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline underline-offset-2 break-all">${url}</a>`;
         });
       }
 
-      function showToast(message, type = 'info') {
-        const now = Date.now();
-        // Prevent duplicate spam notifications within 5 seconds
-        if (message === state.lastToastMessage && now - state.lastToastTime < 5000) {
-          return;
+      function getShareUrl() {
+        const url = new URL(window.location.href);
+        url.search = '';
+        url.searchParams.set('room', state.myRoomCode);
+        if (state.brokerIndex !== 0) {
+          url.searchParams.set('b', String(state.brokerIndex));
         }
-        state.lastToastMessage = message;
-        state.lastToastTime = now;
+        return url.toString();
+      }
 
+      function showToast(message, type = 'info') {
         const colors = {
-          info: 'bg-slate-900/95 border-sky-500/40 text-slate-100',
-          success: 'bg-slate-900/95 border-emerald-500/50 text-emerald-200',
-          error: 'bg-slate-900/95 border-rose-500/50 text-rose-200',
-          warn: 'bg-slate-900/95 border-amber-500/50 text-amber-200'
+          info: 'bg-slate-800/95 border-slate-600/80 text-slate-100',
+          success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+          error: 'bg-rose-950/95 border-rose-500/40 text-rose-200',
+          warn: 'bg-amber-950/95 border-amber-500/40 text-amber-200'
         };
-        // Keep max 3 toasts on screen
-        while (el.toastContainer.children.length >= 3) {
-          el.toastContainer.firstElementChild.remove();
-        }
         const toast = document.createElement('div');
-        toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
         toast.textContent = message;
         el.toastContainer.appendChild(toast);
         requestAnimationFrame(() => {
@@ -608,1268 +657,1271 @@
         }, 3200);
       }
 
-      function playConnectSound() {
+      // Web Audio synthesized notification chimes
+      let audioCtx = null;
+      function playSound(kind) {
         if (!state.soundEnabled) return;
         try {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (!AudioCtx) return;
-          const ctx = new AudioCtx();
-          const now = ctx.currentTime;
-
-          // Two-note pleasant neon chime (C5 -> G5)
-          const notes = [523.25, 783.99];
-          notes.forEach((freq, idx) => {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const now = audioCtx.currentTime;
+          const playTone = (freq, startOffset, dur, gainPeak = 0.08) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
             osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-            gain.gain.setValueAtTime(0.001, now + idx * 0.11);
-            gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.11 + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.38);
+            osc.frequency.setValueAtTime(freq, now + startOffset);
+            gain.gain.setValueAtTime(0.0001, now + startOffset);
+            gain.gain.exponentialRampToValueAtTime(gainPeak, now + startOffset + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
             osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + idx * 0.11);
-            osc.stop(now + idx * 0.11 + 0.4);
+            gain.connect(audioCtx.destination);
+            osc.start(now + startOffset);
+            osc.stop(now + startOffset + dur + 0.02);
+          };
+
+          if (kind === 'connect') {
+            playTone(523.25, 0, 0.14);
+            playTone(659.25, 0.09, 0.18);
+            playTone(783.99, 0.18, 0.25);
+          } else if (kind === 'message') {
+            playTone(660, 0, 0.12, 0.06);
+            playTone(880, 0.08, 0.15, 0.06);
+          } else if (kind === 'file') {
+            playTone(587.33, 0, 0.14, 0.07);
+            playTone(880, 0.1, 0.24, 0.07);
+          }
+        } catch (_) {}
+      }
+
+      // =====================================================================
+      // UI UPDATES & QR RENDERING
+      // =====================================================================
+      function renderDeviceBadge() {
+        const iconSvg = state.myDevice.isMobile
+          ? `<svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>`
+          : `<svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`;
+        el.myDeviceBadge.innerHTML = `${iconSvg}<span>${escapeHtml(state.myDevice.label)}</span>`;
+      }
+
+      function renderRoomAndQR() {
+        el.roomCodeDisplay.textContent = formatSpacedCode(state.myRoomCode);
+        el.qrModalCode.textContent = formatSpacedCode(state.myRoomCode);
+        const shareUrl = getShareUrl();
+
+        el.qrContainer.innerHTML = '';
+        el.qrModalContainer.innerHTML = '';
+
+        if (typeof QRCode !== 'undefined') {
+          new QRCode(el.qrContainer, {
+            text: shareUrl,
+            width: 132,
+            height: 132,
+            colorDark: '#0f172a',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
           });
-        } catch (e) {
-          // Ignore audio context autoplay restrictions gracefully
-        }
-      }
-
-      // =========================================================================
-      // QR CODE GENERATOR (Pure JS + HTML5 Canvas)
-      // =========================================================================
-      function getRoomUrl(code) {
-        try {
-          const url = new URL(window.location.href);
-          url.searchParams.set('room', code);
-          return url.toString();
-        } catch {
-          return window.location.href.split('?')[0] + '?room=' + code;
-        }
-      }
-
-      function drawQRToCanvas(canvas, text, targetSize) {
-        if (typeof qrcode === 'undefined') return;
-        const qr = qrcode(0, 'M');
-        qr.addData(text);
-        qr.make();
-        const count = qr.getModuleCount();
-        const scale = window.devicePixelRatio || 1;
-        canvas.width = targetSize * scale;
-        canvas.height = targetSize * scale;
-
-        const ctx = canvas.getContext('2d');
-        ctx.scale(scale, scale);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, targetSize, targetSize);
-
-        const quiet = 6;
-        const cell = (targetSize - quiet * 2) / count;
-        ctx.fillStyle = '#070B14';
-
-        for (let r = 0; r < count; r++) {
-          for (let c = 0; c < count; c++) {
-            if (qr.isDark(r, c)) {
-              ctx.fillRect(
-                Math.floor(quiet + c * cell),
-                Math.floor(quiet + r * cell),
-                Math.ceil(cell),
-                Math.ceil(cell)
-              );
-            }
-          }
-        }
-      }
-
-      function renderRoomCodeAndQR(code) {
-        el.myCodeDisplay.textContent = code;
-        el.qrModalCode.textContent = code;
-        const url = getRoomUrl(code);
-        drawQRToCanvas(el.qrCanvas, url, 128);
-        drawQRToCanvas(el.qrModalCanvas, url, 220);
-      }
-
-      // =========================================================================
-      // CONNECTION STATUS UI
-      // =========================================================================
-      function updateStatusUI(mode, detailText = '') {
-        el.statusDot.className = 'relative w-2.5 h-2.5 rounded-full';
-        el.statusBadge.className = 'flex items-center gap-2.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-medium transition-all duration-300';
-
-        if (mode === 'connected') {
-          el.statusDot.classList.add('bg-emerald-400', 'shadow-[0_0_10px_#34D399]');
-          el.statusBadge.classList.add('bg-emerald-950/60', 'border-emerald-500/50');
-          el.statusText.textContent = 'Подключено напрямую P2P';
-          el.statusText.className = 'text-emerald-300 font-semibold';
-
-          if (state.remoteDevice) {
-            el.remoteDevicePill.innerHTML = `<span>${state.remoteDevice.icon}</span><span>${escapeHtml(state.remoteDevice.type)} (${escapeHtml(state.remoteDevice.os)})</span>`;
-            el.remoteDevicePill.classList.remove('hidden');
-            el.remoteDevicePill.classList.add('inline-flex');
-          }
-          el.disconnectBtn.classList.remove('hidden');
-          el.disconnectBtn.classList.add('inline-flex');
-          el.connectBtn.disabled = true;
-          el.remoteCodeInput.disabled = true;
-          el.connectHint.textContent = 'Канал зашифрован (DTLS) • Данные идут напрямую между устройствами.';
-          el.connectHint.className = 'text-xs text-emerald-400/90';
-        } else if (mode === 'connecting') {
-          el.statusDot.classList.add('bg-sky-400', 'status-pulse');
-          el.statusBadge.classList.add('bg-sky-950/50', 'border-sky-500/40');
-          el.statusText.textContent = detailText || 'Установка P2P канала...';
-          el.statusText.className = 'text-sky-300';
-          el.remoteDevicePill.classList.add('hidden');
-          el.disconnectBtn.classList.add('hidden');
-          el.connectBtn.disabled = true;
-        } else if (mode === 'waiting') {
-          el.statusDot.classList.add('bg-amber-400', 'status-pulse');
-          el.statusBadge.classList.add('bg-slate-900/90', 'border-slate-700/80');
-          el.statusText.textContent = detailText || 'Ожидание подключения';
-          el.statusText.className = 'text-slate-200';
-          el.remoteDevicePill.classList.add('hidden');
-          el.disconnectBtn.classList.add('hidden');
-          el.connectBtn.disabled = false;
-          el.remoteCodeInput.disabled = false;
-          el.connectHint.textContent = 'Соединение устанавливается напрямую через WebRTC DataChannel. Данные не проходят через сторонние серверы.';
-          el.connectHint.className = 'text-xs text-slate-400';
-        } else if (mode === 'error') {
-          el.statusDot.classList.add('bg-rose-500');
-          el.statusBadge.classList.add('bg-rose-950/50', 'border-rose-500/40');
-          el.statusText.textContent = detailText || 'Ошибка сети';
-          el.statusText.className = 'text-rose-300';
-          el.remoteDevicePill.classList.add('hidden');
-          el.disconnectBtn.classList.add('hidden');
-          el.connectBtn.disabled = false;
-          el.remoteCodeInput.disabled = false;
-        }
-      }
-
-      // =========================================================================
-      // PEERJS INITIALIZATION & CONNECTION LOGIC
-      // =========================================================================
-      function scheduleSignalingReconnect(peer) {
-        if (state.reconnectTimer || state.peer !== peer || peer.destroyed) return;
-        updateStatusUI('error', 'Нет связи с сервером (повтор через 5с)');
-        state.reconnectTimer = setTimeout(() => {
-          state.reconnectTimer = null;
-          if (state.peer !== peer || peer.destroyed) return;
-          updateStatusUI('waiting', 'Переподключение к серверу...');
-          if (peer.open === false && !peer.id) {
-            // Socket never completed registration; recreate peer with same 4-digit code
-            initPeer(state.myCode);
-          } else if (peer.disconnected) {
-            try {
-              peer.reconnect();
-            } catch {
-              initPeer(state.myCode);
-            }
-          }
-        }, RECONNECT_DELAY_MS);
-      }
-
-      function initPeer(customCode = null) {
-        if (state.reconnectTimer) {
-          clearTimeout(state.reconnectTimer);
-          state.reconnectTimer = null;
-        }
-        if (state.peer) {
-          try { state.peer.destroy(); } catch {}
-          state.peer = null;
-        }
-
-        state.myCode = customCode || generateRoomCode();
-        renderRoomCodeAndQR(state.myCode);
-        updateStatusUI('waiting', 'Подключение к серверу...');
-
-        const peerId = PEER_PREFIX + state.myCode;
-        const peer = new Peer(peerId, {
-          debug: 1,
-          secure: true,
-          config: {
-            iceServers: [
-              { urls: 'stun:stun.l.google.com:19302' },
-              { urls: 'stun:stun1.l.google.com:19302' },
-              { urls: 'stun:stun2.l.google.com:19302' },
-              { urls: 'stun:stun3.l.google.com:19302' }
-            ]
-          }
-        });
-
-        state.peer = peer;
-
-        peer.on('open', () => {
-          if (state.peer !== peer) return;
-          if (state.reconnectTimer) {
-            clearTimeout(state.reconnectTimer);
-            state.reconnectTimer = null;
-          }
-          if (!state.isConnected) {
-            updateStatusUI('waiting', 'Ожидание подключения');
-          }
-          if (state.pendingAutoConnectCode) {
-            const code = state.pendingAutoConnectCode;
-            state.pendingAutoConnectCode = null;
-            if (code !== state.myCode) {
-              el.remoteCodeInput.value = code;
-              connectToPeer(code);
-            }
-          }
-        });
-
-        peer.on('connection', (incomingConn) => {
-          if (state.peer !== peer) return;
-          if (state.conn && state.isConnected) {
-            try { state.conn.close(); } catch {}
-          }
-          setupConnection(incomingConn);
-        });
-
-        peer.on('error', (err) => {
-          if (state.peer !== peer) return;
-          console.error('PeerJS error:', err);
-
-          if (err.type === 'unavailable-id') {
-            // Collision on 4-digit code — silently pick another one
-            initPeer(generateRoomCode());
-            return;
-          }
-
-          if (err.type === 'peer-unavailable') {
-            if (state.connectionTimeout) {
-              clearTimeout(state.connectionTimeout);
-              state.connectionTimeout = null;
-            }
-            if (state.conn && !state.isConnected) {
-              try { state.conn.close(); } catch {}
-              state.conn = null;
-            }
-            updateStatusUI('waiting', 'Устройство не найдено');
-            showToast('Устройство с таким кодом не найдено в сети', 'warn');
-            return;
-          }
-
-          if (
-            err.type === 'network' ||
-            err.type === 'server-error' ||
-            err.type === 'socket-error' ||
-            err.type === 'socket-closed'
-          ) {
-            // Single status indicator + 5-second cooldown retry without toast spam
-            scheduleSignalingReconnect(peer);
-            return;
-          }
-
-          if (!state.isConnected) {
-            updateStatusUI('error', 'Ошибка подключения');
-          }
-        });
-
-        peer.on('disconnected', () => {
-          if (state.peer !== peer || peer.destroyed) return;
-          scheduleSignalingReconnect(peer);
-        });
-      }
-
-      function connectToPeer(code) {
-        const cleanCode = (code || '').trim();
-        if (!/^\d{4}$/.test(cleanCode)) {
-          showToast('Введите корректный 4-значный код', 'warn');
-          el.remoteCodeInput.focus();
-          return;
-        }
-        if (cleanCode === state.myCode) {
-          showToast('Нельзя подключиться к собственному коду', 'warn');
-          return;
-        }
-        if (!state.peer || state.peer.destroyed || state.peer.disconnected || !state.peer.open) {
-          showToast('Ожидается подключение к сигнальному серверу...', 'warn');
-          return;
-        }
-
-        updateStatusUI('connecting', `Подключение к ${cleanCode}...`);
-        const targetPeerId = PEER_PREFIX + cleanCode;
-        // Using serialization: 'raw' enables native RTCDataChannel string & ArrayBuffer frames with zero BinaryPack overhead
-        const conn = state.peer.connect(targetPeerId, {
-          reliable: true,
-          serialization: 'raw'
-        });
-        setupConnection(conn);
-      }
-
-      function setupConnection(conn) {
-        if (state.connectionTimeout) {
-          clearTimeout(state.connectionTimeout);
-        }
-        state.conn = conn;
-
-        const connectionTimeout = setTimeout(() => {
-          if (!state.isConnected && state.conn === conn) {
-            state.conn = null;
-            showToast('Не удалось установить прямой канал P2P (таймаут)', 'error');
-            try { conn.close(); } catch {}
-            updateStatusUI('waiting', 'Ожидание подключения');
-          }
-        }, 15000);
-        state.connectionTimeout = connectionTimeout;
-
-        conn.on('open', () => {
-          clearTimeout(connectionTimeout);
-          state.connectionTimeout = null;
-          state.isConnected = true;
-
-          // Configure underlying RTCDataChannel
-          if (conn.dataChannel) {
-            try {
-              conn.dataChannel.binaryType = 'arraybuffer';
-              conn.dataChannel.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
-            } catch {}
-          }
-
-          // Send handshake with local device info
-          sendControl({
-            __dd: 'handshake',
-            device: state.localDevice
+          new QRCode(el.qrModalContainer, {
+            text: shareUrl,
+            width: 220,
+            height: 220,
+            colorDark: '#0f172a',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
           });
-
-          updateStatusUI('connected');
-          playConnectSound();
-          showToast('Прямое P2P соединение установлено!', 'success');
-
-          // If files were queued before connecting, start sending
-          processSendQueue();
-        });
-
-        conn.on('data', async (raw) => {
-          await handleIncomingData(raw);
-        });
-
-        conn.on('close', () => {
-          clearTimeout(connectionTimeout);
-          handleDisconnect('Собеседник отключился');
-        });
-
-        conn.on('error', (err) => {
-          clearTimeout(connectionTimeout);
-          console.error('Connection error:', err);
-          handleDisconnect('Соединение прервано');
-        });
-      }
-
-      function handleDisconnect(reason) {
-        const wasConnected = state.isConnected;
-        state.isConnected = false;
-        state.conn = null;
-        state.remoteDevice = null;
-        state.isSendingFile = false;
-
-        // Mark any in-progress incoming files as interrupted
-        state.incomingFiles.forEach((inc, id) => {
-          const tr = state.transfers.get(id);
-          if (tr && tr.status === 'transferring') {
-            tr.status = 'error';
-            tr.errorText = 'Прервано';
-            updateTransferCardUI(tr);
-          }
-        });
-        state.incomingFiles.clear();
-
-        // Mark any in-progress outgoing files as interrupted
-        state.transfers.forEach((tr) => {
-          if (tr.direction === 'out' && (tr.status === 'transferring' || tr.status === 'queued')) {
-            tr.status = 'error';
-            tr.errorText = 'Нет связи';
-            updateTransferCardUI(tr);
-          }
-        });
-        state.sendQueue = [];
-
-        updateStatusUI('waiting', 'Ожидание подключения');
-        if (wasConnected && reason) {
-          showToast(reason, 'warn');
-        }
-      }
-
-      function sendControl(payload) {
-        if (!state.conn || !state.isConnected) return false;
-        try {
-          state.conn.send(JSON.stringify(payload));
-          return true;
-        } catch (e) {
-          console.error('sendControl failed:', e);
-          return false;
-        }
-      }
-
-      // =========================================================================
-      // INCOMING DATA ROUTER (Strings = JSON Control/Text, Binary = File Chunks)
-      // =========================================================================
-      async function handleIncomingData(raw) {
-        // 1. Control or Text message (JSON string)
-        if (typeof raw === 'string') {
-          try {
-            const msg = JSON.parse(raw);
-            if (!msg || !msg.__dd) return;
-
-            switch (msg.__dd) {
-              case 'handshake':
-                state.remoteDevice = msg.device || { type: 'Устройство', os: '', icon: '🔗' };
-                updateStatusUI('connected');
-                break;
-
-              case 'text':
-                addMessageBubble(msg.text, 'in', msg.ts || Date.now());
-                break;
-
-              case 'file-start':
-                startReceivingFile(msg);
-                break;
-
-              case 'file-end':
-                finishReceivingFile(msg.id);
-                break;
-
-              case 'file-cancel':
-                cancelReceivingFile(msg.id);
-                break;
-            }
-          } catch (e) {
-            console.warn('Invalid JSON frame:', e);
-          }
-          return;
-        }
-
-        // 2. Binary chunk (ArrayBuffer, Uint8Array, or Blob)
-        let buffer;
-        if (raw instanceof ArrayBuffer) {
-          buffer = raw;
-        } else if (ArrayBuffer.isView(raw)) {
-          buffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
-        } else if (raw instanceof Blob) {
-          buffer = await raw.arrayBuffer();
         } else {
+          el.qrContainer.innerHTML = '<div class="text-[11px] text-slate-600 p-2 text-center">QR недоступен офлайн.<br>Используйте 4-значный код.</div>';
+        }
+      }
+
+      function setStatus(mode, text) {
+        const presets = {
+          error: {
+            badge: 'bg-rose-950/50 text-rose-300 border-rose-500/35',
+            dot: 'bg-rose-400 animate-pulse'
+          },
+          connecting: {
+            badge: 'bg-amber-950/45 text-amber-300 border-amber-500/35',
+            dot: 'bg-amber-400 animate-pulse'
+          },
+          waiting: {
+            badge: 'bg-sky-950/45 text-sky-300 border-sky-500/35',
+            dot: 'bg-sky-400 animate-pulse'
+          },
+          connected: {
+            badge: 'bg-emerald-950/55 text-emerald-300 border-emerald-500/45 shadow-[0_0_20px_rgba(16,185,129,0.2)]',
+            dot: 'bg-emerald-400'
+          }
+        };
+        const p = presets[mode] || presets.connecting;
+        el.statusBadge.className = `inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all duration-300 ${p.badge}`;
+        el.statusDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${p.dot}`;
+        el.statusText.textContent = text;
+      }
+
+      function updateConnectionUI() {
+        if (state.p2pConnected) {
+          const peerLabel = state.remoteDevice ? ` • ${state.remoteDevice}` : '';
+          setStatus('connected', `Подключено P2P${peerLabel}`);
+          el.connectBtnText.textContent = 'Отключиться';
+          el.connectBtn.className = 'inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm sm:text-base text-rose-200 bg-rose-950/70 hover:bg-rose-900/70 border border-rose-500/40 transition cursor-pointer shrink-0';
+          el.activeRoomLabel.textContent = `Комната #${state.activeRoomCode}`;
+          el.activeRoomLabel.classList.remove('hidden');
           return;
         }
 
-        // Find currently active incoming file (sequential transfer protocol)
-        // First 36 bytes? Even simpler: since files are sent sequentially in the queue,
-        // or we can attach activeIncomingId. Let's support activeIncomingId safely!
-        const activeId = state.activeIncomingId;
-        if (!activeId) return;
-        const inc = state.incomingFiles.get(activeId);
-        if (!inc) return;
+        el.connectBtnText.textContent = 'Подключиться';
+        el.connectBtn.className = 'inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm sm:text-base text-slate-950 bg-gradient-to-r from-sky-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 active:scale-[0.99] shadow-[0_6px_25px_-5px_rgba(16,185,129,0.45)] transition cursor-pointer shrink-0';
 
-        inc.chunks.push(buffer);
-        inc.batchBytes += buffer.byteLength;
-        inc.receivedBytes += buffer.byteLength;
-
-        // Compact ArrayBuffers into Blobs every 32 MB to keep memory ultra-low
-        if (inc.batchBytes >= COMPACT_THRESHOLD) {
-          inc.blobs.push(new Blob(inc.chunks));
-          inc.chunks = [];
-          inc.batchBytes = 0;
-        }
-
-        // Update progress UI (throttled to ~10 updates/sec for buttery performance)
-        const now = performance.now();
-        const tr = state.transfers.get(activeId);
-        if (tr) {
-          tr.transferredBytes = inc.receivedBytes;
-          if (now - inc.lastUiUpdate > 100 || inc.receivedBytes >= tr.size) {
-            const dt = (now - inc.lastSpeedTime) / 1000;
-            if (dt >= 0.25) {
-              const db = inc.receivedBytes - inc.lastSpeedBytes;
-              tr.speed = db / dt;
-              inc.lastSpeedTime = now;
-              inc.lastSpeedBytes = inc.receivedBytes;
-            }
-            inc.lastUiUpdate = now;
-            updateTransferCardUI(tr);
-          }
+        if (!state.mqttConnected) {
+          const bName = BROKERS[state.brokerIndex].name;
+          setStatus('connecting', `Подключение к ${bName}...`);
+          el.activeRoomLabel.classList.add('hidden');
+        } else if (state.isJoiner) {
+          setStatus('connecting', `Поиск устройства #${state.activeRoomCode}...`);
+          el.activeRoomLabel.textContent = `Вход в #${state.activeRoomCode}`;
+          el.activeRoomLabel.classList.remove('hidden');
+        } else {
+          const bName = BROKERS[state.brokerIndex].name;
+          setStatus('waiting', `Ожидание P2P (${bName})`);
+          el.activeRoomLabel.classList.add('hidden');
         }
       }
 
-      // =========================================================================
-      // TEXT & CLIPBOARD MESSENGER
-      // =========================================================================
-      function addMessageBubble(text, direction, timestamp = Date.now()) {
-        el.messagesEmpty.classList.add('hidden');
-        el.clearChatBtn.classList.remove('hidden');
+      // =====================================================================
+      // MQTT SIGNALING (WITH AUTOMATIC FAILOVER)
+      // =====================================================================
+      function getBrokerUrl(broker) {
+        const isPlainHttp = window.location.protocol === 'http:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
+        return isPlainHttp ? broker.ws : broker.wss;
+      }
 
-        const timeStr = new Date(timestamp).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        const isOut = direction === 'out';
+      function getCurrentTopic() {
+        return `${TOPIC_PREFIX}${state.activeRoomCode}`;
+      }
 
-        const wrapper = document.createElement('div');
-        wrapper.className = `flex flex-col ${isOut ? 'items-end' : 'items-start'}`;
+      function publishSignal(payload) {
+        if (!state.mqttClient || !state.mqttConnected) return;
+        try {
+          state.mqttClient.publish(getCurrentTopic(), JSON.stringify(payload), { qos: 0 });
+        } catch (err) {
+          console.warn('MQTT publish error:', err);
+        }
+      }
 
-        const bubble = document.createElement('div');
-        bubble.className = isOut
-          ? 'max-w-[88%] rounded-2xl rounded-tr-sm bg-gradient-to-br from-sky-500/20 to-emerald-500/15 border border-sky-500/30 px-4 py-3 text-sm text-slate-100 shadow-md'
-          : 'max-w-[88%] rounded-2xl rounded-tl-sm bg-slate-900/95 border border-slate-700/80 px-4 py-3 text-sm text-slate-100 shadow-md';
+      function connectMqtt() {
+        cleanupMqtt();
+        if (typeof mqtt === 'undefined') {
+          setStatus('error', 'Ошибка загрузки mqtt.js (проверьте интернет)');
+          return;
+        }
 
-        const contentEl = document.createElement('div');
-        contentEl.className = 'whitespace-pre-wrap break-words leading-relaxed';
-        contentEl.innerHTML = linkifyText(text);
+        const broker = BROKERS[state.brokerIndex];
+        const url = getBrokerUrl(broker);
+        updateConnectionUI();
 
-        const footer = document.createElement('div');
-        footer.className = 'flex items-center justify-between gap-4 mt-2 pt-1.5 border-t border-slate-700/40 text-[11px] text-slate-400';
+        let opened = false;
+        const client = mqtt.connect(url, {
+          clientId: state.peerId + '_' + Math.random().toString(36).slice(2, 6),
+          clean: true,
+          connectTimeout: 6000,
+          reconnectPeriod: 4000,
+          keepalive: 30
+        });
+        state.mqttClient = client;
 
-        const meta = document.createElement('span');
-        meta.textContent = `${isOut ? 'Вы' : (state.remoteDevice?.icon || '📩')} • ${timeStr}`;
+        // Auto-failover if current broker doesn't connect within 6.5s
+        clearTimeout(state.brokerConnectTimer);
+        state.brokerConnectTimer = setTimeout(() => {
+          if (!opened && !state.manualBrokerChosen && !state.p2pConnected) {
+            const nextIndex = (state.brokerIndex + 1) % BROKERS.length;
+            if (nextIndex !== state.brokerIndex) {
+              state.brokerIndex = nextIndex;
+              el.brokerSelect.value = String(state.brokerIndex);
+              renderRoomAndQR();
+              showToast(`Переключение на резервный брокер ${BROKERS[state.brokerIndex].name}...`, 'warn');
+              connectMqtt();
+            }
+          }
+        }, 6500);
 
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-medium transition cursor-pointer';
-        copyBtn.innerHTML = `
-          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-          </svg>
-          <span>Копировать</span>
-        `;
-        copyBtn.addEventListener('click', async () => {
-          await copyToClipboard(text);
-          copyBtn.innerHTML = `<span class="text-emerald-400 font-semibold">Скопировано ✓</span>`;
-          setTimeout(() => {
-            copyBtn.innerHTML = `
-              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
-              <span>Копировать</span>
-            `;
-          }, 1800);
+        client.on('connect', () => {
+          opened = true;
+          clearTimeout(state.brokerConnectTimer);
+          state.mqttConnected = true;
+          subscribeActiveRoom();
+          updateConnectionUI();
         });
 
-        footer.appendChild(meta);
-        footer.appendChild(copyBtn);
-        bubble.appendChild(contentEl);
-        bubble.appendChild(footer);
-        wrapper.appendChild(bubble);
+        client.on('reconnect', () => {
+          state.mqttConnected = false;
+          updateConnectionUI();
+        });
 
-        el.messagesFeed.appendChild(wrapper);
-        el.messagesFeed.scrollTop = el.messagesFeed.scrollHeight;
+        client.on('offline', () => {
+          state.mqttConnected = false;
+          if (!state.p2pConnected) {
+            setStatus('error', 'Нет связи с брокером сигналинга');
+          }
+        });
 
-        if (!isOut && state.activeMobileTab !== 'text' && window.innerWidth < 1024) {
-          state.unreadText++;
-          el.mobileTextBadge.textContent = state.unreadText;
-          el.mobileTextBadge.classList.remove('hidden');
+        client.on('error', (err) => {
+          console.warn('MQTT error:', err);
+          state.mqttConnected = false;
+          if (!state.p2pConnected) {
+            setStatus('error', `Ошибка сигналинга (${broker.name})`);
+          }
+        });
+
+        client.on('message', (topic, message) => {
+          if (topic !== getCurrentTopic()) return;
+          let msg;
+          try {
+            msg = JSON.parse(message.toString());
+          } catch {
+            return;
+          }
+          if (!msg || msg.from === state.peerId) return;
+          if (msg.to && msg.to !== state.peerId) return;
+          handleSignalMessage(msg);
+        });
+      }
+
+      function cleanupMqtt() {
+        clearTimeout(state.brokerConnectTimer);
+        clearInterval(state.presenceTimer);
+        state.presenceTimer = null;
+        state.mqttConnected = false;
+        if (state.mqttClient) {
+          try { state.mqttClient.end(true); } catch (_) {}
+          state.mqttClient = null;
         }
       }
 
-      async function copyToClipboard(text) {
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(text);
-            return true;
+      function subscribeActiveRoom() {
+        if (!state.mqttClient || !state.mqttConnected) return;
+        const topic = getCurrentTopic();
+        state.mqttClient.subscribe(topic, { qos: 0 }, (err) => {
+          if (err) {
+            console.warn('Subscribe failed:', err);
+            return;
           }
-        } catch {}
-        // Fallback
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch {}
-        ta.remove();
+          announceSelf();
+          clearInterval(state.presenceTimer);
+          state.presenceTimer = setInterval(() => {
+            if (!state.p2pConnected && state.mqttConnected) {
+              announceSelf();
+            }
+          }, 3000);
+        });
+      }
+
+      function announceSelf() {
+        if (state.isJoiner) {
+          publishSignal({
+            type: 'hello',
+            from: state.peerId,
+            device: state.myDevice.label
+          });
+        } else {
+          publishSignal({
+            type: 'presence',
+            from: state.peerId,
+            device: state.myDevice.label
+          });
+        }
+      }
+
+      function switchRoom(newCode, asJoiner) {
+        const prevTopic = getCurrentTopic();
+        if (state.mqttClient && state.mqttConnected && prevTopic) {
+          try { state.mqttClient.unsubscribe(prevTopic); } catch (_) {}
+        }
+        closePeerConnection(false);
+        state.activeRoomCode = newCode;
+        state.isJoiner = asJoiner;
+        subscribeActiveRoom();
+        updateConnectionUI();
+      }
+
+      // =====================================================================
+      // WEBRTC P2P CONNECTION
+      // =====================================================================
+      function createPeerConnection(remoteId, remoteDevice) {
+        closePeerConnection(false);
+        state.remotePeerId = remoteId;
+        state.remoteDevice = remoteDevice || 'Устройство';
+        state.pendingIceCandidates = [];
+
+        const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+        state.pc = pc;
+
+        pc.onicecandidate = (e) => {
+          if (e.candidate) {
+            publishSignal({
+              type: 'ice',
+              from: state.peerId,
+              to: state.remotePeerId,
+              candidate: e.candidate
+            });
+          }
+        };
+
+        pc.oniceconnectionstatechange = () => {
+          const st = pc.iceConnectionState;
+          if (st === 'failed' || st === 'disconnected' || st === 'closed') {
+            if (state.p2pConnected) {
+              showToast('P2P-соединение разорвано', 'warn');
+            }
+            closePeerConnection(true);
+          }
+        };
+
+        pc.ondatachannel = (e) => {
+          setupDataChannel(e.channel);
+        };
+
+        return pc;
+      }
+
+      function setupDataChannel(dc) {
+        state.dc = dc;
+        dc.binaryType = 'arraybuffer';
+        dc.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
+
+        dc.onopen = () => {
+          state.p2pConnected = true;
+          clearInterval(state.presenceTimer);
+          updateConnectionUI();
+          playSound('connect');
+          showToast(`Прямой канал P2P установлен (${state.remoteDevice || 'Собеседник'})`, 'success');
+
+          // Share device label immediately & start heartbeat
+          sendControl({ kind: 'meta-device', device: state.myDevice.label });
+          clearInterval(state.heartbeatTimer);
+          state.heartbeatTimer = setInterval(() => {
+            if (state.dc && state.dc.readyState === 'open') {
+              sendControl({ kind: 'ping', t: Date.now() });
+            }
+          }, 5000);
+
+          // Flush queued outbound files if user dropped them before connecting
+          processSendQueue();
+        };
+
+        dc.onclose = () => {
+          if (state.p2pConnected) {
+            showToast('Канал передачи закрыт', 'info');
+          }
+          closePeerConnection(true);
+        };
+
+        dc.onerror = (err) => {
+          console.warn('DataChannel error:', err);
+        };
+
+        dc.onmessage = (event) => {
+          handleDataChannelMessage(event.data);
+        };
+      }
+
+      function closePeerConnection(reannounce = true) {
+        clearInterval(state.heartbeatTimer);
+        state.heartbeatTimer = null;
+        state.p2pConnected = false;
+
+        if (state.dc) {
+          try { state.dc.close(); } catch (_) {}
+          state.dc = null;
+        }
+        if (state.pc) {
+          try { state.pc.close(); } catch (_) {}
+          state.pc = null;
+        }
+        state.remotePeerId = null;
+        state.remoteDevice = null;
+        state.pendingIceCandidates = [];
+        state.receivingFile = null;
+        state.isSending = false;
+
+        updateConnectionUI();
+        if (reannounce && state.mqttConnected) {
+          subscribeActiveRoom();
+        }
+      }
+
+      async function handleSignalMessage(msg) {
+        try {
+          if (msg.type === 'hello') {
+            // Host receives joiner's hello -> reply with hello-ack so joiner starts offer
+            if (!state.isJoiner && !state.p2pConnected) {
+              publishSignal({
+                type: 'hello-ack',
+                from: state.peerId,
+                to: msg.from,
+                device: state.myDevice.label
+              });
+            } else if (state.isJoiner && !state.p2pConnected && state.peerId > msg.from) {
+              // Edge case: two joiners in same room -> tie-break via peerId
+              await initiateOffer(msg.from, msg.device);
+            }
+          }
+          else if (msg.type === 'presence' || msg.type === 'hello-ack') {
+            // Joiner sees host -> initiate WebRTC offer
+            if (state.isJoiner && !state.p2pConnected && (!state.pc || state.remotePeerId !== msg.from)) {
+              await initiateOffer(msg.from, msg.device);
+            }
+          }
+          else if (msg.type === 'offer') {
+            if (state.p2pConnected) return;
+            const pc = createPeerConnection(msg.from, msg.device);
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            await flushIceQueue(pc);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            publishSignal({
+              type: 'answer',
+              from: state.peerId,
+              to: msg.from,
+              device: state.myDevice.label,
+              sdp: pc.localDescription
+            });
+            setStatus('connecting', 'Установка прямого WebRTC...');
+          }
+          else if (msg.type === 'answer') {
+            if (!state.pc || msg.from !== state.remotePeerId) return;
+            await state.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            await flushIceQueue(state.pc);
+          }
+          else if (msg.type === 'ice') {
+            if (!state.pc || msg.from !== state.remotePeerId) return;
+            const cand = new RTCIceCandidate(msg.candidate);
+            if (state.pc.remoteDescription && state.pc.remoteDescription.type) {
+              await state.pc.addIceCandidate(cand);
+            } else {
+              state.pendingIceCandidates.push(cand);
+            }
+          }
+          else if (msg.type === 'bye') {
+            if (msg.from === state.remotePeerId) {
+              showToast('Собеседник отключился', 'info');
+              closePeerConnection(true);
+            }
+          }
+        } catch (err) {
+          console.error('Signaling handling error:', err);
+        }
+      }
+
+      async function initiateOffer(targetPeerId, targetDevice) {
+        const pc = createPeerConnection(targetPeerId, targetDevice);
+        const dc = pc.createDataChannel('directdrop', { ordered: true });
+        setupDataChannel(dc);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        publishSignal({
+          type: 'offer',
+          from: state.peerId,
+          to: targetPeerId,
+          device: state.myDevice.label,
+          sdp: pc.localDescription
+        });
+        setStatus('connecting', 'Рукопожатие WebRTC...');
+      }
+
+      async function flushIceQueue(pc) {
+        while (state.pendingIceCandidates.length > 0) {
+          const c = state.pendingIceCandidates.shift();
+          try {
+            await pc.addIceCandidate(c);
+          } catch (err) {
+            console.warn('ICE add error:', err);
+          }
+        }
+      }
+
+      // =====================================================================
+      // DATA CHANNEL PROTOCOL (CHAT + 64KB CHUNKED FILES)
+      // =====================================================================
+      function sendControl(obj) {
+        if (!state.dc || state.dc.readyState !== 'open') return false;
+        state.dc.send(JSON.stringify(obj));
         return true;
       }
 
-      function handleSendText() {
-        const text = el.textInput.value.trim();
-        if (!text) return;
-        if (!state.isConnected) {
-          showToast('Сначала подключите второе устройство', 'warn');
-          return;
-        }
-        const ts = Date.now();
-        const ok = sendControl({ __dd: 'text', text, ts });
-        if (ok) {
-          addMessageBubble(text, 'out', ts);
-          el.textInput.value = '';
-          el.textInput.focus();
+      function handleDataChannelMessage(data) {
+        if (typeof data === 'string') {
+          let msg;
+          try {
+            msg = JSON.parse(data);
+          } catch {
+            return;
+          }
+          switch (msg.kind) {
+            case 'ping':
+              sendControl({ kind: 'pong', t: msg.t });
+              break;
+            case 'pong':
+              break;
+            case 'meta-device':
+              state.remoteDevice = msg.device;
+              updateConnectionUI();
+              break;
+            case 'chat':
+              appendChatMessage({
+                id: msg.id,
+                text: msg.text,
+                ts: msg.ts,
+                incoming: true
+              });
+              playSound('message');
+              break;
+            case 'file-meta':
+              startReceivingFile(msg);
+              break;
+            case 'file-end':
+              finishReceivingFile(msg.id);
+              break;
+            case 'file-cancel':
+              cancelReceivingFile(msg.id);
+              break;
+          }
+        } else {
+          // Binary 64KB chunk
+          appendReceivedChunk(data);
         }
       }
 
-      // =========================================================================
-      // CHUNKED FILE TRANSFER ENGINE (64 KB + bufferedAmount backpressure)
-      // =========================================================================
-      function getFileIconInfo(filename, mime = '') {
-        const ext = (filename.split('.').pop() || '').toLowerCase();
-        if (mime.startsWith('image/') || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'svg', 'bmp', 'raw'].includes(ext)) {
-          return { bg: 'bg-sky-500/15 text-sky-400 border-sky-500/30', label: 'IMG' };
-        }
-        if (mime.startsWith('video/') || ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'].includes(ext)) {
-          return { bg: 'bg-purple-500/15 text-purple-400 border-purple-500/30', label: 'VID' };
-        }
-        if (mime.startsWith('audio/') || ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a'].includes(ext)) {
-          return { bg: 'bg-pink-500/15 text-pink-400 border-pink-500/30', label: 'AUD' };
-        }
-        if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) {
-          return { bg: 'bg-amber-500/15 text-amber-400 border-amber-500/30', label: 'ZIP' };
-        }
-        if (['apk', 'exe', 'dmg', 'msi', 'deb', 'ipa'].includes(ext)) {
-          return { bg: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', label: ext.toUpperCase() };
-        }
-        if (ext === 'pdf') {
-          return { bg: 'bg-rose-500/15 text-rose-400 border-rose-500/30', label: 'PDF' };
-        }
-        return { bg: 'bg-slate-800 text-slate-300 border-slate-700', label: ext ? ext.slice(0, 4).toUpperCase() : 'FILE' };
-      }
+      // =====================================================================
+      // FILE SENDING (64KB CHUNKS + BACKPRESSURE)
+      // =====================================================================
+      function enqueueFiles(items) {
+        // items: Array of { file: File, relativePath: string }
+        if (!items || items.length === 0) return;
 
-      function enqueueFiles(fileList) {
-        const files = Array.from(fileList || []);
-        if (!files.length) return;
-
-        if (!state.isConnected) {
-          showToast('Подключите второе устройство для отправки файлов', 'warn');
-          return;
-        }
-
-        files.forEach((file) => {
-          const id = 'f-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-          const displayName = file.webkitRelativePath ? file.webkitRelativePath : file.name;
-          const transfer = {
+        for (const item of items) {
+          const file = item.file;
+          if (!file) continue;
+          const id = 'f_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+          const record = {
             id,
             file,
-            name: displayName,
+            name: file.name,
+            relativePath: item.relativePath || file.webkitRelativePath || file.name,
             size: file.size,
             mime: file.type || 'application/octet-stream',
             direction: 'out',
-            status: 'queued',
-            transferredBytes: 0,
-            speed: 0,
+            transferred: 0,
+            speedBps: 0,
+            status: 'queued', // queued | active | done | cancelled | error
+            cancelled: false,
             blobUrl: null,
-            cancelled: false
+            lastSampleTime: performance.now(),
+            lastSampleBytes: 0
           };
-          state.transfers.set(id, transfer);
-          state.sendQueue.push(id);
-          createTransferCard(transfer);
-        });
-
-        updateTransfersHeader();
-        processSendQueue();
-      }
-
-      async function processSendQueue() {
-        if (state.isSendingFile || !state.isConnected || state.sendQueue.length === 0) return;
-        state.isSendingFile = true;
-
-        while (state.sendQueue.length > 0 && state.isConnected) {
-          const id = state.sendQueue.shift();
-          const tr = state.transfers.get(id);
-          if (!tr || tr.cancelled) continue;
-
-          await sendSingleFileInChunks(tr);
+          state.transfers.set(id, record);
+          state.sendQueue.push(record);
+          renderTransferItem(record);
         }
 
-        state.isSendingFile = false;
+        updateQueueHeader();
+        if (!state.p2pConnected) {
+          showToast(`Добавлено в очередь (${items.length}). Отправка начнётся сразу после P2P-подключения.`, 'info');
+        } else {
+          processSendQueue();
+        }
       }
 
       function waitForBufferDrain(dc) {
-        return new Promise((resolve) => {
-          if (!dc || dc.readyState !== 'open' || dc.bufferedAmount <= BUFFER_LOW_THRESHOLD) {
-            resolve();
-            return;
+        return new Promise((resolve, reject) => {
+          if (!dc || dc.readyState !== 'open') {
+            return reject(new Error('DataChannel closed'));
           }
-          let resolved = false;
-          const finish = () => {
-            if (resolved) return;
-            resolved = true;
+          if (dc.bufferedAmount <= BUFFER_LOW_THRESHOLD) {
+            return resolve();
+          }
+
+          let settled = false;
+          const cleanup = () => {
             dc.removeEventListener('bufferedamountlow', onLow);
             clearInterval(poll);
-            resolve();
           };
-          const onLow = () => finish();
+          const onLow = () => {
+            if (!settled) {
+              settled = true;
+              cleanup();
+              resolve();
+            }
+          };
           dc.addEventListener('bufferedamountlow', onLow);
-          // Fallback poll in case browser does not emit bufferedamountlow reliably
+
+          // Safety poll in case browser misses bufferedamountlow
           const poll = setInterval(() => {
-            if (!dc || dc.readyState !== 'open' || dc.bufferedAmount <= BUFFER_LOW_THRESHOLD) {
-              finish();
+            if (!dc || dc.readyState !== 'open') {
+              if (!settled) {
+                settled = true;
+                cleanup();
+                reject(new Error('DataChannel closed'));
+              }
+            } else if (dc.bufferedAmount <= BUFFER_LOW_THRESHOLD) {
+              onLow();
             }
-          }, 20);
+          }, 30);
         });
       }
 
-      async function sendSingleFileInChunks(tr) {
-        const dc = state.conn?.dataChannel;
-        tr.status = 'transferring';
-        updateTransferCardUI(tr);
-
-        // Send metadata header
-        const started = sendControl({
-          __dd: 'file-start',
-          id: tr.id,
-          name: tr.name,
-          size: tr.size,
-          mime: tr.mime
-        });
-
-        if (!started) {
-          tr.status = 'error';
-          tr.errorText = 'Ошибка отправки';
-          updateTransferCardUI(tr);
-          return;
-        }
-
-        // Respect SCTP maxMessageSize if exposed by browser, capped at 64 KB
-        let chunkSize = CHUNK_SIZE;
-        try {
-          const maxMsg = state.conn?.peerConnection?.sctp?.maxMessageSize;
-          if (maxMsg && maxMsg > 0 && maxMsg < chunkSize) {
-            chunkSize = maxMsg;
-          }
-        } catch {}
-
-        let offset = 0;
-        let lastUiUpdate = performance.now();
-        let lastSpeedTime = performance.now();
-        let lastSpeedBytes = 0;
+      async function processSendQueue() {
+        if (state.isSending || !state.p2pConnected || !state.dc || state.dc.readyState !== 'open') return;
+        state.isSending = true;
 
         try {
-          while (offset < tr.size) {
-            if (!state.isConnected || !state.conn || tr.cancelled) {
-              if (tr.cancelled) {
-                sendControl({ __dd: 'file-cancel', id: tr.id });
+          while (state.sendQueue.length > 0 && state.p2pConnected && state.dc && state.dc.readyState === 'open') {
+            const record = state.sendQueue[0];
+            if (record.cancelled) {
+              state.sendQueue.shift();
+              continue;
+            }
+
+            record.status = 'active';
+            record.lastSampleTime = performance.now();
+            record.lastSampleBytes = 0;
+            updateTransferRowUI(record);
+
+            const totalChunks = Math.ceil(record.size / CHUNK_SIZE);
+            sendControl({
+              kind: 'file-meta',
+              id: record.id,
+              name: record.name,
+              relativePath: record.relativePath,
+              size: record.size,
+              mime: record.mime,
+              totalChunks
+            });
+
+            let offset = 0;
+            let lastUiUpdate = 0;
+
+            while (offset < record.size) {
+              if (record.cancelled || !state.dc || state.dc.readyState !== 'open') break;
+
+              if (state.dc.bufferedAmount > BUFFER_HIGH_LIMIT) {
+                await waitForBufferDrain(state.dc);
               }
-              return;
-            }
+              if (record.cancelled || !state.dc || state.dc.readyState !== 'open') break;
 
-            // Backpressure check on RTCDataChannel.bufferedAmount
-            if (dc && dc.bufferedAmount > MAX_BUFFERED_AMOUNT) {
-              await waitForBufferDrain(dc);
-              if (!state.isConnected || tr.cancelled) return;
-            }
+              const slice = record.file.slice(offset, offset + CHUNK_SIZE);
+              const buf = await slice.arrayBuffer();
+              if (record.cancelled || !state.dc || state.dc.readyState !== 'open') break;
 
-            const end = Math.min(offset + chunkSize, tr.size);
-            const slice = tr.file.slice(offset, end);
-            const buffer = await slice.arrayBuffer();
+              state.dc.send(buf);
+              offset += buf.byteLength;
+              record.transferred = offset;
 
-            state.conn.send(buffer);
-            offset = end;
-            tr.transferredBytes = offset;
-
-            const now = performance.now();
-            if (now - lastUiUpdate > 100 || offset >= tr.size) {
-              const dt = (now - lastSpeedTime) / 1000;
-              if (dt >= 0.25) {
-                tr.speed = (offset - lastSpeedBytes) / dt;
-                lastSpeedTime = now;
-                lastSpeedBytes = offset;
+              const now = performance.now();
+              if (now - lastUiUpdate >= 100 || offset >= record.size) {
+                const dt = (now - record.lastSampleTime) / 1000;
+                if (dt > 0.08) {
+                  const instSpeed = (record.transferred - record.lastSampleBytes) / dt;
+                  record.speedBps = record.speedBps ? record.speedBps * 0.65 + instSpeed * 0.35 : instSpeed;
+                  record.lastSampleTime = now;
+                  record.lastSampleBytes = record.transferred;
+                }
+                updateTransferRowUI(record);
+                lastUiUpdate = now;
               }
-              lastUiUpdate = now;
-              updateTransferCardUI(tr);
             }
+
+            if (record.cancelled) {
+              sendControl({ kind: 'file-cancel', id: record.id });
+              record.status = 'cancelled';
+              updateTransferRowUI(record);
+            } else if (!state.dc || state.dc.readyState !== 'open') {
+              record.status = 'error';
+              updateTransferRowUI(record);
+              break;
+            } else {
+              // Ensure buffered data flushes before file-end
+              if (state.dc.bufferedAmount > BUFFER_LOW_THRESHOLD) {
+                await waitForBufferDrain(state.dc);
+              }
+              sendControl({ kind: 'file-end', id: record.id });
+              record.status = 'done';
+              record.transferred = record.size;
+              updateTransferRowUI(record);
+            }
+
+            state.sendQueue.shift();
           }
-
-          sendControl({ __dd: 'file-end', id: tr.id });
-          tr.status = 'done';
-          tr.transferredBytes = tr.size;
-          tr.speed = 0;
-          updateTransferCardUI(tr);
         } catch (err) {
-          console.error('Chunk send error:', err);
-          tr.status = 'error';
-          tr.errorText = 'Сбой передачи';
-          updateTransferCardUI(tr);
+          console.error('Send queue error:', err);
+        } finally {
+          state.isSending = false;
+          updateQueueHeader();
         }
       }
 
-      // Receiver handlers
+      // =====================================================================
+      // FILE RECEIVING (64KB CHUNKS -> BLOB + AUTO-SAVE)
+      // =====================================================================
       function startReceivingFile(meta) {
-        const { id, name, size, mime } = meta;
-        state.activeIncomingId = id;
+        const record = {
+          id: meta.id,
+          name: meta.name,
+          relativePath: meta.relativePath || meta.name,
+          size: meta.size,
+          mime: meta.mime || 'application/octet-stream',
+          direction: 'in',
+          transferred: 0,
+          speedBps: 0,
+          status: 'active',
+          cancelled: false,
+          chunks: [],
+          blobUrl: null,
+          lastSampleTime: performance.now(),
+          lastSampleBytes: 0,
+          lastUiUpdate: 0
+        };
+        state.transfers.set(record.id, record);
+        state.receivingFile = record;
+        renderTransferItem(record);
+        updateQueueHeader();
+      }
+
+      function appendReceivedChunk(data) {
+        const record = state.receivingFile;
+        if (!record || record.cancelled) return;
+
+        const byteLen = data.byteLength !== undefined ? data.byteLength : data.size;
+        record.chunks.push(data);
+        record.transferred += byteLen;
 
         const now = performance.now();
-        state.incomingFiles.set(id, {
-          chunks: [],
-          blobs: [],
-          batchBytes: 0,
-          receivedBytes: 0,
-          lastUiUpdate: now,
-          lastSpeedTime: now,
-          lastSpeedBytes: 0
-        });
-
-        const tr = {
-          id,
-          name,
-          size,
-          mime: mime || 'application/octet-stream',
-          direction: 'in',
-          status: 'transferring',
-          transferredBytes: 0,
-          speed: 0,
-          blobUrl: null
-        };
-        state.transfers.set(id, tr);
-        createTransferCard(tr);
-        updateTransfersHeader();
-
-        if (state.activeMobileTab !== 'files' && window.innerWidth < 1024) {
-          state.unreadFiles++;
-          el.mobileFilesBadge.textContent = state.unreadFiles;
-          el.mobileFilesBadge.classList.remove('hidden');
+        if (now - record.lastUiUpdate >= 100 || record.transferred >= record.size) {
+          const dt = (now - record.lastSampleTime) / 1000;
+          if (dt > 0.08) {
+            const instSpeed = (record.transferred - record.lastSampleBytes) / dt;
+            record.speedBps = record.speedBps ? record.speedBps * 0.65 + instSpeed * 0.35 : instSpeed;
+            record.lastSampleTime = now;
+            record.lastSampleBytes = record.transferred;
+          }
+          updateTransferRowUI(record);
+          record.lastUiUpdate = now;
         }
       }
 
       function finishReceivingFile(id) {
-        if (state.activeIncomingId === id) {
-          state.activeIncomingId = null;
+        const record = state.transfers.get(id);
+        if (!record) return;
+        if (state.receivingFile && state.receivingFile.id === id) {
+          state.receivingFile = null;
         }
-        const inc = state.incomingFiles.get(id);
-        const tr = state.transfers.get(id);
-        if (!inc || !tr) return;
 
-        // Combine compacted Blobs + remaining ArrayBuffers into final Blob
-        const parts = [...inc.blobs];
-        if (inc.chunks.length > 0) {
-          parts.push(new Blob(inc.chunks));
-        }
-        const finalBlob = new Blob(parts, { type: tr.mime });
-        inc.chunks = [];
-        inc.blobs = [];
-        state.incomingFiles.delete(id);
-
-        tr.blobUrl = URL.createObjectURL(finalBlob);
-        tr.status = 'done';
-        tr.transferredBytes = tr.size;
-        tr.speed = 0;
-        updateTransferCardUI(tr);
-
-        showToast(`Получен файл: ${tr.name}`, 'success');
+        const blob = new Blob(record.chunks, { type: record.mime });
+        record.chunks = []; // free chunk array references
+        record.blobUrl = URL.createObjectURL(blob);
+        record.transferred = record.size;
+        record.status = 'done';
+        updateTransferRowUI(record);
+        updateQueueHeader();
+        playSound('file');
 
         if (state.autoSave) {
-          triggerBlobDownload(tr.blobUrl, tr.name);
+          triggerDownload(record.blobUrl, record.name);
         }
       }
 
       function cancelReceivingFile(id) {
-        if (state.activeIncomingId === id) {
-          state.activeIncomingId = null;
+        const record = state.transfers.get(id);
+        if (!record) return;
+        record.cancelled = true;
+        record.status = 'cancelled';
+        record.chunks = [];
+        if (state.receivingFile && state.receivingFile.id === id) {
+          state.receivingFile = null;
         }
-        state.incomingFiles.delete(id);
-        const tr = state.transfers.get(id);
-        if (tr) {
-          tr.status = 'error';
-          tr.errorText = 'Отменено отправителем';
-          updateTransferCardUI(tr);
-        }
+        updateTransferRowUI(record);
+        updateQueueHeader();
       }
 
-      function triggerBlobDownload(url, filename) {
+      function triggerDownload(blobUrl, filename) {
         const a = document.createElement('a');
-        a.href = url;
-        // Strip folder paths if a directory was sent so browser saves cleanly
-        a.download = filename.split('/').pop() || filename;
+        a.href = blobUrl;
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         a.remove();
       }
 
-      // =========================================================================
-      // TRANSFER CARDS UI
-      // =========================================================================
-      function createTransferCard(tr) {
-        el.transfersEmpty.classList.add('hidden');
-        const iconInfo = getFileIconInfo(tr.name, tr.mime);
+      // =====================================================================
+      // QUEUE UI RENDERING
+      // =====================================================================
+      function updateQueueHeader() {
+        const total = state.transfers.size;
+        el.queueCount.textContent = String(total);
+        el.fileEmptyHint.classList.toggle('hidden', total > 0);
 
-        const card = document.createElement('div');
-        card.id = `transfer-${tr.id}`;
-        card.className = 'rounded-xl bg-slate-950/75 border border-slate-800/90 p-3.5 sm:p-4 space-y-2.5 transition-all';
-
-        card.innerHTML = `
-          <div class="flex items-start gap-3">
-            <div class="w-11 h-11 rounded-xl border ${iconInfo.bg} flex items-center justify-center font-mono-code text-[11px] font-bold shrink-0">
-              ${iconInfo.label}
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center justify-between gap-2">
-                <p class="text-sm font-semibold text-slate-100 truncate" title="${escapeHtml(tr.name)}">${escapeHtml(tr.name)}</p>
-                <span data-role="badge" class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 shrink-0">
-                  ${tr.direction === 'out' ? 'Отправка' : 'Входящий'}
-                </span>
-              </div>
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 mt-1">
-                <span data-role="size">${formatBytes(tr.size)}</span>
-                <span data-role="speed" class="text-sky-400 font-mono-code"></span>
-                <span data-role="percent" class="ml-auto font-mono-code font-semibold text-slate-200">0%</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
-            <div data-role="bar" class="progress-bar-fill h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400" style="width: 0%"></div>
-          </div>
-
-          <div data-role="actions" class="flex items-center justify-end gap-2 pt-0.5"></div>
-        `;
-
-        // Prepend newest transfer at the top
-        el.transfersList.prepend(card);
-        updateTransferCardUI(tr);
+        let hasDone = false;
+        for (const r of state.transfers.values()) {
+          if (r.status === 'done' || r.status === 'cancelled' || r.status === 'error') {
+            hasDone = true;
+            break;
+          }
+        }
+        el.clearDoneBtn.classList.toggle('hidden', !hasDone);
       }
 
-      function updateTransferCardUI(tr) {
-        const card = document.getElementById(`transfer-${tr.id}`);
-        if (!card) return;
+      function renderTransferItem(record) {
+        const row = document.createElement('div');
+        row.id = `tx-${record.id}`;
+        row.className = 'p-3.5 rounded-xl bg-slate-900/75 border border-slate-800/90 flex flex-col gap-2';
 
-        const pct = tr.size > 0 ? Math.min(100, Math.round((tr.transferredBytes / tr.size) * 100)) : 100;
-        const badgeEl = card.querySelector('[data-role="badge"]');
-        const sizeEl = card.querySelector('[data-role="size"]');
-        const speedEl = card.querySelector('[data-role="speed"]');
-        const percentEl = card.querySelector('[data-role="percent"]');
-        const barEl = card.querySelector('[data-role="bar"]');
-        const actionsEl = card.querySelector('[data-role="actions"]');
+        const isFolderItem = record.relativePath && record.relativePath !== record.name;
+        const dirBadge = record.direction === 'out'
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">Отправка</span>'
+          : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">Получение</span>';
 
-        sizeEl.textContent = tr.status === 'transferring'
-          ? `${formatBytes(tr.transferredBytes)} / ${formatBytes(tr.size)}`
-          : formatBytes(tr.size);
-        percentEl.textContent = `${pct}%`;
-        barEl.style.width = `${pct}%`;
+        row.innerHTML = `
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${dirBadge}
+                <span class="text-sm font-semibold text-white truncate max-w-[240px] sm:max-w-xs" title="${escapeHtml(record.relativePath)}">${escapeHtml(record.name)}</span>
+              </div>
+              ${isFolderItem ? `<div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeHtml(record.relativePath)}">${escapeHtml(record.relativePath)}</div>` : ''}
+            </div>
+            <div class="flex items-center gap-2 shrink-0" data-actions></div>
+          </div>
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div data-bar class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-150" style="width: 0%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono">
+            <span data-size>${formatBytes(0)} / ${formatBytes(record.size)}</span>
+            <span data-meta>Ожидание...</span>
+          </div>
+        `;
 
-        if (tr.status === 'queued') {
-          badgeEl.textContent = 'В очереди';
-          badgeEl.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 shrink-0';
-          speedEl.textContent = 'Ожидание...';
-          actionsEl.innerHTML = '';
-          const cancelBtn = document.createElement('button');
-          cancelBtn.type = 'button';
-          cancelBtn.className = 'text-xs text-slate-400 hover:text-rose-400 cursor-pointer';
-          cancelBtn.textContent = 'Отменить';
-          cancelBtn.onclick = () => {
-            tr.cancelled = true;
-            tr.status = 'error';
-            tr.errorText = 'Отменено';
-            updateTransferCardUI(tr);
-          };
-          actionsEl.appendChild(cancelBtn);
-        } else if (tr.status === 'transferring') {
-          badgeEl.textContent = tr.direction === 'out' ? 'Отправка...' : 'Загрузка...';
-          badgeEl.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0';
-          speedEl.textContent = formatSpeed(tr.speed);
+        // Prepend newest item at top of queue
+        if (el.fileQueueList.firstChild && el.fileQueueList.firstChild !== el.fileEmptyHint) {
+          el.fileQueueList.insertBefore(row, el.fileQueueList.firstChild);
+        } else {
+          el.fileQueueList.appendChild(row);
+        }
+        updateTransferRowUI(record);
+      }
 
-          if (tr.direction === 'out' && actionsEl.childElementCount === 0) {
-            const cancelBtn = document.createElement('button');
-            cancelBtn.type = 'button';
-            cancelBtn.className = 'text-xs text-slate-400 hover:text-rose-400 cursor-pointer';
-            cancelBtn.textContent = 'Отменить';
-            cancelBtn.onclick = () => {
-              tr.cancelled = true;
-              tr.status = 'error';
-              tr.errorText = 'Отменено';
-              updateTransferCardUI(tr);
+      function updateTransferRowUI(record) {
+        const row = document.getElementById(`tx-${record.id}`);
+        if (!row) return;
+
+        const bar = row.querySelector('[data-bar]');
+        const sizeEl = row.querySelector('[data-size]');
+        const metaEl = row.querySelector('[data-meta]');
+        const actionsEl = row.querySelector('[data-actions]');
+
+        const pct = record.size > 0 ? Math.min(100, Math.round((record.transferred / record.size) * 100)) : (record.status === 'done' ? 100 : 0);
+        bar.style.width = `${pct}%`;
+        sizeEl.textContent = `${formatBytes(record.transferred)} / ${formatBytes(record.size)}`;
+
+        if (record.status === 'queued') {
+          metaEl.textContent = 'В очереди';
+          if (record.direction === 'out') {
+            actionsEl.innerHTML = `<button type="button" data-cancel class="text-xs text-slate-400 hover:text-rose-400 cursor-pointer">Отмена</button>`;
+            actionsEl.querySelector('[data-cancel]').onclick = () => {
+              record.cancelled = true;
+              record.status = 'cancelled';
+              updateTransferRowUI(record);
             };
-            actionsEl.appendChild(cancelBtn);
           }
-        } else if (tr.status === 'done') {
-          badgeEl.textContent = tr.direction === 'out' ? 'Доставлено ✓' : 'Получено ✓';
-          badgeEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0';
-          speedEl.textContent = '';
-          barEl.className = 'progress-bar-fill h-full rounded-full bg-emerald-500';
-          actionsEl.innerHTML = '';
-
-          if (tr.direction === 'in' && tr.blobUrl) {
-            if (tr.mime.startsWith('image/') && tr.size < 30 * 1024 * 1024) {
-              const thumb = document.createElement('img');
-              thumb.src = tr.blobUrl;
-              thumb.alt = tr.name;
-              thumb.className = 'w-10 h-10 rounded-lg object-cover border border-slate-700 mr-auto';
-              actionsEl.appendChild(thumb);
-            }
-            const dlBtn = document.createElement('button');
-            dlBtn.type = 'button';
-            dlBtn.className = 'min-h-[38px] px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-[0_0_15px_rgba(16,185,129,0.25)] transition inline-flex items-center gap-1.5 cursor-pointer';
-            dlBtn.innerHTML = `
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-              </svg>
-              <span>Скачать</span>
-            `;
-            dlBtn.onclick = () => triggerBlobDownload(tr.blobUrl, tr.name);
-            actionsEl.appendChild(dlBtn);
+        } else if (record.status === 'active') {
+          const speedStr = record.speedBps > 0 ? `${(record.speedBps / (1024 * 1024)).toFixed(1)} МБ/с • ` : '';
+          metaEl.textContent = `${speedStr}${pct}%`;
+          if (record.direction === 'out') {
+            actionsEl.innerHTML = `<button type="button" data-cancel class="text-xs text-slate-400 hover:text-rose-400 cursor-pointer">Отмена</button>`;
+            actionsEl.querySelector('[data-cancel]').onclick = () => {
+              record.cancelled = true;
+              record.status = 'cancelled';
+              updateTransferRowUI(record);
+            };
+          } else {
+            actionsEl.innerHTML = `<span class="text-xs text-sky-400">${pct}%</span>`;
           }
-          updateTransfersHeader();
-        } else if (tr.status === 'error') {
-          badgeEl.textContent = tr.errorText || 'Ошибка';
-          badgeEl.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 shrink-0';
-          speedEl.textContent = '';
-          barEl.className = 'progress-bar-fill h-full rounded-full bg-rose-500';
+        } else if (record.status === 'done') {
+          bar.className = 'h-full bg-emerald-400 transition-all duration-150';
+          metaEl.innerHTML = `<span class="text-emerald-400 font-sans font-medium">Завершено (100%)</span>`;
+          if (record.direction === 'in' && record.blobUrl) {
+            actionsEl.innerHTML = `
+              <button type="button" data-save class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Сохранить</span>
+              </button>`;
+            actionsEl.querySelector('[data-save]').onclick = () => triggerDownload(record.blobUrl, record.name);
+          } else {
+            actionsEl.innerHTML = `<span class="text-xs text-emerald-400">✓</span>`;
+          }
+        } else if (record.status === 'cancelled') {
+          bar.className = 'h-full bg-slate-600';
+          metaEl.textContent = 'Отменено';
           actionsEl.innerHTML = '';
-          updateTransfersHeader();
+        } else if (record.status === 'error') {
+          bar.className = 'h-full bg-rose-500';
+          metaEl.innerHTML = '<span class="text-rose-400">Прервано</span>';
+          actionsEl.innerHTML = '';
         }
       }
 
-      function updateTransfersHeader() {
-        el.transfersCount.textContent = state.transfers.size;
-        const hasFinished = Array.from(state.transfers.values()).some(t => t.status === 'done' || t.status === 'error');
-        el.clearTransfersBtn.classList.toggle('hidden', !hasFinished);
-        el.transfersEmpty.classList.toggle('hidden', state.transfers.size > 0);
+      // =====================================================================
+      // DRAG & DROP (RECURSIVE DIRECTORY TRAVERSAL)
+      // =====================================================================
+      async function readAllEntries(dirReader) {
+        const entries = [];
+        let batch;
+        do {
+          batch = await new Promise((res, rej) => dirReader.readEntries(res, rej));
+          entries.push(...batch);
+        } while (batch.length > 0);
+        return entries;
       }
 
-      // =========================================================================
-      // DRAG & DROP (INCLUDING FOLDERS RECURSIVELY)
-      // =========================================================================
-      async function extractDroppedItems(dataTransfer) {
-        const files = [];
-        const items = dataTransfer.items;
+      async function traverseEntry(entry, prefix = '') {
+        if (entry.isFile) {
+          const file = await new Promise((res, rej) => entry.file(res, rej));
+          return [{ file, relativePath: prefix ? `${prefix}/${file.name}` : file.name }];
+        }
+        if (entry.isDirectory) {
+          const reader = entry.createReader();
+          const children = await readAllEntries(reader);
+          const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+          const results = [];
+          for (const child of children) {
+            const sub = await traverseEntry(child, nextPrefix);
+            results.push(...sub);
+          }
+          return results;
+        }
+        return [];
+      }
 
-        if (items && items.length && typeof items[0].webkitGetAsEntry === 'function') {
+      async function extractDroppedItems(dataTransfer) {
+        const items = dataTransfer.items;
+        if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
           const entries = [];
           for (let i = 0; i < items.length; i++) {
             const entry = items[i].webkitGetAsEntry();
             if (entry) entries.push(entry);
           }
-
-          async function traverseEntry(entry, path = '') {
-            if (entry.isFile) {
-              await new Promise((res) => {
-                entry.file((file) => {
-                  // Preserve relative folder name if nested
-                  if (path) {
-                    Object.defineProperty(file, 'webkitRelativePath', {
-                      value: path + file.name,
-                      writable: false
-                    });
-                  }
-                  files.push(file);
-                  res();
-                }, () => res());
-              });
-            } else if (entry.isDirectory) {
-              const reader = entry.createReader();
-              const readBatch = () => new Promise((res) => reader.readEntries(res, () => res([])));
-              let batch;
-              do {
-                batch = await readBatch();
-                for (const child of batch) {
-                  await traverseEntry(child, path + entry.name + '/');
-                }
-              } while (batch.length > 0);
-            }
-          }
-
+          const collected = [];
           for (const entry of entries) {
-            await traverseEntry(entry);
+            const files = await traverseEntry(entry);
+            collected.push(...files);
           }
-          return files;
+          return collected;
         }
-
-        return Array.from(dataTransfer.files || []);
+        return Array.from(dataTransfer.files || []).map((file) => ({
+          file,
+          relativePath: file.name
+        }));
       }
 
-      // =========================================================================
-      // MOBILE TABS
-      // =========================================================================
-      function switchMobileTab(tab) {
-        state.activeMobileTab = tab;
-        if (tab === 'files') {
-          state.unreadFiles = 0;
-          el.mobileFilesBadge.classList.add('hidden');
-          el.filesWorkspace.classList.remove('hidden');
-          el.textWorkspace.classList.add('hidden');
-          el.textWorkspace.classList.add('lg:block');
+      // =====================================================================
+      // TEXT & CLIPBOARD CHAT
+      // =====================================================================
+      function appendChatMessage({ id, text, ts, incoming }) {
+        el.chatEmptyState.classList.add('hidden');
+        el.clearChatBtn.classList.remove('hidden');
 
-          el.tabFilesBtn.className = 'py-2.5 px-3 rounded-lg text-sm font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 transition flex items-center justify-center gap-2 cursor-pointer';
-          el.tabTextBtn.className = 'py-2.5 px-3 rounded-lg text-sm font-semibold text-slate-400 hover:text-slate-200 transition flex items-center justify-center gap-2 cursor-pointer';
-        } else {
-          state.unreadText = 0;
-          el.mobileTextBadge.classList.add('hidden');
-          el.textWorkspace.classList.remove('hidden');
-          el.filesWorkspace.classList.add('hidden');
-          el.filesWorkspace.classList.add('lg:block');
+        const timeStr = new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        const wrapper = document.createElement('div');
+        wrapper.className = `flex flex-col ${incoming ? 'items-start' : 'items-end'}`;
 
-          el.tabTextBtn.className = 'py-2.5 px-3 rounded-lg text-sm font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 transition flex items-center justify-center gap-2 cursor-pointer';
-          el.tabFilesBtn.className = 'py-2.5 px-3 rounded-lg text-sm font-semibold text-slate-400 hover:text-slate-200 transition flex items-center justify-center gap-2 cursor-pointer';
+        const bubbleClass = incoming
+          ? 'bg-slate-800/90 border border-slate-700/80 text-slate-100 rounded-2xl rounded-tl-sm'
+          : 'bg-sky-500/15 border border-sky-400/30 text-slate-100 rounded-2xl rounded-tr-sm';
+
+        wrapper.innerHTML = `
+          <div class="max-w-[92%] px-3.5 py-2.5 ${bubbleClass} shadow-sm">
+            <div class="text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed">${linkifyHtml(text)}</div>
+            <div class="flex items-center justify-between gap-4 mt-2 pt-1.5 border-t border-white/5 text-[10px] text-slate-400">
+              <span>${incoming ? 'Собеседник' : 'Вы'} • ${timeStr}</span>
+              <button type="button" data-copy-msg class="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer transition">
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span>Скопировать</span>
+              </button>
+            </div>
+          </div>
+        `;
+
+        const copyBtn = wrapper.querySelector('[data-copy-msg]');
+        copyBtn.onclick = async () => {
+          await copyTextToClipboard(text);
+          const span = copyBtn.querySelector('span');
+          span.textContent = 'Скопировано ✓';
+          setTimeout(() => { span.textContent = 'Скопировать'; }, 1800);
+        };
+
+        el.chatMessages.appendChild(wrapper);
+        el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+      }
+
+      function sendChatMessage(rawText) {
+        const text = rawText.trim();
+        if (!text) return;
+        if (!state.p2pConnected) {
+          showToast('Сначала подключите второе устройство по P2P', 'warn');
+          return;
         }
+        const payload = {
+          kind: 'chat',
+          id: 'm_' + Date.now().toString(36),
+          text,
+          ts: Date.now()
+        };
+        sendControl(payload);
+        appendChatMessage({ ...payload, incoming: false });
+        el.chatInput.value = '';
       }
 
-      // =========================================================================
-      // EVENT LISTENERS
-      // =========================================================================
-      function bindEvents() {
-        // Local device tag
-        el.localDeviceTag.textContent = `${state.localDevice.icon} ${state.localDevice.type} • ${state.localDevice.os}`;
-
-        // Sound toggle
-        el.soundToggleBtn.addEventListener('click', () => {
-          state.soundEnabled = !state.soundEnabled;
-          el.soundIconOn.classList.toggle('hidden', !state.soundEnabled);
-          el.soundIconOff.classList.toggle('hidden', state.soundEnabled);
-          showToast(state.soundEnabled ? 'Звук подключения включён' : 'Звук выключен', 'info');
-        });
-
-        // Copy room link
-        el.copyLinkBtn.addEventListener('click', async () => {
-          if (!state.myCode) return;
-          await copyToClipboard(getRoomUrl(state.myCode));
-          showToast('Ссылка с кодом комнаты скопирована', 'success');
-        });
-
-        // Regenerate room code
-        el.regenCodeBtn.addEventListener('click', () => {
-          if (state.isConnected) {
-            try { state.conn.close(); } catch {}
-            handleDisconnect();
-          }
-          initPeer(generateRoomCode());
-          showToast('Сгенерирован новый код комнаты', 'info');
-        });
-
-        // QR Zoom modal
-        el.qrZoomBtn.addEventListener('click', () => {
-          el.qrModal.classList.remove('hidden');
-          el.qrModal.classList.add('flex');
-        });
-        el.qrModalClose.addEventListener('click', () => {
-          el.qrModal.classList.add('hidden');
-          el.qrModal.classList.remove('flex');
-        });
-        el.qrModal.addEventListener('click', (e) => {
-          if (e.target === el.qrModal) {
-            el.qrModal.classList.add('hidden');
-            el.qrModal.classList.remove('flex');
-          }
-        });
-
-        // Connect form
-        el.remoteCodeInput.addEventListener('input', (e) => {
-          e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
-        });
-
-        el.connectForm.addEventListener('submit', (e) => {
-          e.preventDefault();
-          connectToPeer(el.remoteCodeInput.value);
-        });
-
-        el.disconnectBtn.addEventListener('click', () => {
-          if (state.conn) {
-            try { state.conn.close(); } catch {}
-          }
-          handleDisconnect('Соединение разорвано');
-        });
-
-        // Mobile tabs
-        el.tabFilesBtn.addEventListener('click', () => switchMobileTab('files'));
-        el.tabTextBtn.addEventListener('click', () => switchMobileTab('text'));
-
-        // Auto-save toggle
-        el.autosaveToggle.addEventListener('change', (e) => {
-          state.autoSave = e.target.checked;
-          showToast(state.autoSave ? 'Включено автосохранение входящих файлов' : 'Автосохранение отключено', 'info');
-        });
-
-        // File pickers
-        el.pickFilesBtn.addEventListener('click', () => el.fileInput.click());
-        el.pickFolderBtn.addEventListener('click', () => el.folderInput.click());
-
-        el.fileInput.addEventListener('change', (e) => {
-          enqueueFiles(e.target.files);
-          e.target.value = '';
-        });
-
-        el.folderInput.addEventListener('change', (e) => {
-          enqueueFiles(e.target.files);
-          e.target.value = '';
-        });
-
-        // Drag & Drop events
-        ['dragenter', 'dragover'].forEach((evt) => {
-          el.dropzone.addEventListener(evt, (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            el.dropzone.classList.add('dropzone-active');
-          });
-        });
-
-        ['dragleave', 'drop'].forEach((evt) => {
-          el.dropzone.addEventListener(evt, (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            el.dropzone.classList.remove('dropzone-active');
-          });
-        });
-
-        el.dropzone.addEventListener('drop', async (e) => {
-          const files = await extractDroppedItems(e.dataTransfer);
-          enqueueFiles(files);
-        });
-
-        // Clear finished transfers
-        el.clearTransfersBtn.addEventListener('click', () => {
-          state.transfers.forEach((tr, id) => {
-            if (tr.status === 'done' || tr.status === 'error') {
-              if (tr.blobUrl) URL.revokeObjectURL(tr.blobUrl);
-              state.transfers.delete(id);
-              document.getElementById(`transfer-${id}`)?.remove();
-            }
-          });
-          updateTransfersHeader();
-        });
-
-        // Text messenger
-        el.textForm.addEventListener('submit', (e) => {
-          e.preventDefault();
-          handleSendText();
-        });
-
-        el.textInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            handleSendText();
-          }
-        });
-
-        el.pasteBtn.addEventListener('click', async () => {
-          try {
-            if (navigator.clipboard && navigator.clipboard.readText) {
-              const clip = await navigator.clipboard.readText();
-              if (clip) {
-                el.textInput.value = clip;
-                el.textInput.focus();
-                return;
-              }
-            }
-            showToast('Буфер обмена пуст или доступ ограничен браузером', 'warn');
-          } catch {
-            showToast('Нажмите на поле и выберите «Вставить»', 'info');
-          }
-        });
-
-        el.clearChatBtn.addEventListener('click', () => {
-          Array.from(el.messagesFeed.children).forEach((child) => {
-            if (child !== el.messagesEmpty) child.remove();
-          });
-          el.messagesEmpty.classList.remove('hidden');
-          el.clearChatBtn.classList.add('hidden');
-        });
-      }
-
-      // =========================================================================
-      // BOOTSTRAP
-      // =========================================================================
-      function boot() {
-        bindEvents();
-
-        // Check URL ?room=XXXX from QR code scan
+      async function copyTextToClipboard(text) {
         try {
-          const params = new URLSearchParams(window.location.search);
-          const targetRoom = params.get('room');
-          if (targetRoom && /^\d{4}$/.test(targetRoom)) {
-            state.pendingAutoConnectCode = targetRoom;
-            el.remoteCodeInput.value = targetRoom;
-            // Clean URL query param cleanly without reloading
-            window.history.replaceState({}, document.title, window.location.pathname);
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+      }
+
+      // =====================================================================
+      // EVENT LISTENERS
+      // =====================================================================
+      el.copyLinkBtn.addEventListener('click', async () => {
+        await copyTextToClipboard(getShareUrl());
+        el.copyLinkLabel.textContent = 'Скопировано!';
+        showToast('Ссылка с QR-комнатой скопирована', 'success');
+        setTimeout(() => { el.copyLinkLabel.textContent = 'Копировать ссылку'; }, 2000);
+      });
+
+      el.qrModalCopyBtn.addEventListener('click', async () => {
+        await copyTextToClipboard(getShareUrl());
+        showToast('Ссылка скопирована', 'success');
+      });
+
+      el.newCodeBtn.addEventListener('click', () => {
+        state.myRoomCode = generateRoomCode();
+        renderRoomAndQR();
+        if (!state.p2pConnected || !state.isJoiner) {
+          switchRoom(state.myRoomCode, false);
+        }
+        showToast(`Создан новый код комнаты: ${state.myRoomCode}`, 'info');
+      });
+
+      el.targetCodeInput.addEventListener('input', (e) => {
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+      });
+
+      el.connectForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (state.p2pConnected) {
+          publishSignal({ type: 'bye', from: state.peerId, to: state.remotePeerId });
+          closePeerConnection(false);
+          switchRoom(state.myRoomCode, false);
+          showToast('Отключено от собеседника', 'info');
+          return;
+        }
+        const code = el.targetCodeInput.value.trim();
+        if (!/^\d{4}$/.test(code)) {
+          showToast('Введите 4 цифры кода другого устройства', 'warn');
+          el.targetCodeInput.focus();
+          return;
+        }
+        if (code === state.myRoomCode) {
+          showToast('Это ваш собственный код. Введите код с другого устройства.', 'warn');
+          return;
+        }
+        switchRoom(code, true);
+        showToast(`Подключаемся к комнате #${code}...`, 'info');
+      });
+
+      // Auto-save toggle
+      el.autoSaveToggle.checked = state.autoSave;
+      el.autoSaveToggle.addEventListener('change', () => {
+        state.autoSave = el.autoSaveToggle.checked;
+        localStorage.setItem('dd_autosave', state.autoSave ? '1' : '0');
+      });
+
+      // File / Folder selection
+      el.selectFilesBtn.addEventListener('click', () => el.fileInput.click());
+      el.selectFolderBtn.addEventListener('click', () => el.folderInput.click());
+
+      el.fileInput.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []).map((file) => ({
+          file,
+          relativePath: file.name
+        }));
+        enqueueFiles(files);
+        e.target.value = '';
+      });
+
+      el.folderInput.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []).map((file) => ({
+          file,
+          relativePath: file.webkitRelativePath || file.name
+        }));
+        enqueueFiles(files);
+        e.target.value = '';
+      });
+
+      // Drag & Drop handlers
+      ['dragenter', 'dragover'].forEach((evt) => {
+        el.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.dropZone.classList.add('dropzone-active');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evt) => {
+        el.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.dropZone.classList.remove('dropzone-active');
+        });
+      });
+
+      el.dropZone.addEventListener('drop', async (e) => {
+        const items = await extractDroppedItems(e.dataTransfer);
+        enqueueFiles(items);
+      });
+
+      el.clearDoneBtn.addEventListener('click', () => {
+        for (const [id, rec] of state.transfers.entries()) {
+          if (rec.status === 'done' || rec.status === 'cancelled' || rec.status === 'error') {
+            if (rec.blobUrl) URL.revokeObjectURL(rec.blobUrl);
+            state.transfers.delete(id);
+            const row = document.getElementById(`tx-${id}`);
+            if (row) row.remove();
           }
-        } catch {}
+        }
+        updateQueueHeader();
+      });
 
-        initPeer();
+      // Chat handlers
+      el.chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendChatMessage(el.chatInput.value);
+      });
+
+      el.chatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          sendChatMessage(el.chatInput.value);
+        }
+      });
+
+      el.pasteSendBtn.addEventListener('click', async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            el.chatInput.value = text;
+            el.chatInput.focus();
+          } else {
+            showToast('Буфер обмена пуст', 'info');
+          }
+        } catch {
+          showToast('Нажмите Ctrl+V в поле ввода (нет доступа к буферу)', 'warn');
+          el.chatInput.focus();
+        }
+      });
+
+      el.clearChatBtn.addEventListener('click', () => {
+        Array.from(el.chatMessages.children).forEach((child) => {
+          if (child !== el.chatEmptyState) child.remove();
+        });
+        el.chatEmptyState.classList.remove('hidden');
+        el.clearChatBtn.classList.add('hidden');
+      });
+
+      // Sound toggle
+      function syncSoundIcon() {
+        el.soundIconOn.classList.toggle('hidden', !state.soundEnabled);
+        el.soundIconOff.classList.toggle('hidden', state.soundEnabled);
       }
+      syncSoundIcon();
+      el.soundToggleBtn.addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        localStorage.setItem('dd_sound', state.soundEnabled ? '1' : '0');
+        syncSoundIcon();
+        showToast(state.soundEnabled ? 'Звук включён' : 'Звук отключён', 'info');
+      });
 
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', boot);
+      // QR Modal
+      const openQrModal = () => {
+        el.qrModal.classList.remove('hidden');
+        el.qrModal.classList.add('flex');
+      };
+      const closeQrModal = () => {
+        el.qrModal.classList.add('hidden');
+        el.qrModal.classList.remove('flex');
+      };
+      el.zoomQrBtn.addEventListener('click', openQrModal);
+      el.qrBoxClickable.addEventListener('click', openQrModal);
+      el.closeQrModalBtn.addEventListener('click', closeQrModal);
+      el.qrModal.addEventListener('click', (e) => { if (e.target === el.qrModal) closeQrModal(); });
+
+      // Help / Broker Settings Modal
+      el.brokerSelect.value = String(state.brokerIndex);
+      el.brokerSelect.addEventListener('change', () => {
+        state.brokerIndex = parseInt(el.brokerSelect.value, 10) || 0;
+        state.manualBrokerChosen = true;
+        renderRoomAndQR();
+        closePeerConnection(false);
+        connectMqtt();
+        showToast(`Брокер переключён на ${BROKERS[state.brokerIndex].name}`, 'info');
+      });
+
+      const openHelpModal = () => {
+        el.helpModal.classList.remove('hidden');
+        el.helpModal.classList.add('flex');
+      };
+      const closeHelpModal = () => {
+        el.helpModal.classList.add('hidden');
+        el.helpModal.classList.remove('flex');
+      };
+      el.helpBtn.addEventListener('click', openHelpModal);
+      el.closeHelpModalBtn.addEventListener('click', closeHelpModal);
+      el.helpModal.addEventListener('click', (e) => { if (e.target === el.helpModal) closeHelpModal(); });
+
+      window.addEventListener('beforeunload', () => {
+        if (state.p2pConnected && state.mqttConnected) {
+          publishSignal({ type: 'bye', from: state.peerId, to: state.remotePeerId });
+        }
+      });
+
+      // =====================================================================
+      // BOOTSTRAP
+      // =====================================================================
+      renderDeviceBadge();
+      renderRoomAndQR();
+
+      if (/^\d{4}$/.test(urlRoomParam) && urlRoomParam !== state.myRoomCode) {
+        state.activeRoomCode = urlRoomParam;
+        state.isJoiner = true;
+        el.targetCodeInput.value = urlRoomParam;
+        // Clean URL parameter slightly? Keep it or leave it — leaving it is fine for reload, or clean? Leaving is fine.
       } else {
-        boot();
+        state.activeRoomCode = state.myRoomCode;
+        state.isJoiner = false;
       }
+
+      updateConnectionUI();
+      connectMqtt();
     })();
   </script>
 </body>
