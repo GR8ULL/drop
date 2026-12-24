@@ -100,11 +100,22 @@
       </div>
 
       <!-- Status Pill & Utility Buttons -->
-      <div class="flex items-center gap-2 ml-auto">
+      <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
         <div id="statusBadge" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-amber-950/40 text-amber-300 border border-amber-500/30 transition-all duration-300">
           <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
           <span id="statusText">Подключение к сигналингу...</span>
         </div>
+
+        <button id="reconnectBtn" type="button" title="Сбросить сессию, создать новый код и переподключиться"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white border border-slate-700/80 transition cursor-pointer">
+          <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+          <span>Переподключить</span>
+        </button>
 
         <button id="helpBtn" type="button" title="Как работает в РФ без VPN и настройки"
           class="w-10 h-10 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer">
@@ -419,11 +430,11 @@
             <label for="brokerSelect" class="block text-xs font-medium text-slate-300 mb-1.5">Активный MQTT-брокер сигналинга:</label>
             <select id="brokerSelect"
               class="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-sky-400">
-              <option value="0">HiveMQ (wss://broker.hivemq.com:8884/mqtt) — по умолчанию</option>
-              <option value="1">EMQX (wss://broker.emqx.io:8084/mqtt) — резервный, быстрый в РФ</option>
-              <option value="2">Mosquitto (wss://test.mosquitto.org:8081) — резервный №2</option>
+              <option value="emqx">EMQX (wss://broker.emqx.io:8084/mqtt) — по умолчанию, стабильный в РФ</option>
+              <option value="hivemq">HiveMQ (wss://broker.hivemq.com:8884/mqtt) — резервный</option>
+              <option value="mosquitto">Mosquitto (wss://test.mosquitto.org:8081) — резервный №2</option>
             </select>
-            <p class="text-[11px] text-slate-500 mt-1">Выбранный брокер автоматически прописывается в QR-ссылку (?room=XXXX&amp;b=...), чтобы телефон подключился туда же.</p>
+            <p class="text-[11px] text-slate-500 mt-1">Выбранный брокер и ID сеанса автоматически прописываются в QR-ссылку (?room=XXXX&amp;sid=YYYY&amp;b=emqx), чтобы телефон подключился туда же без старых пакетов.</p>
           </div>
         </div>
 
@@ -459,19 +470,24 @@
       const CHUNK_SIZE = 64 * 1024; // 64 KB
       const BUFFER_LOW_THRESHOLD = 256 * 1024; // 256 KB
       const BUFFER_HIGH_LIMIT = 2 * 1024 * 1024; // 2 MB backpressure ceiling
+      const HELLO_INTERVAL_MS = 1500; // Phone/Joiner sends HELLO every 1.5s until READY + Offer
+      const WEBRTC_CONNECT_TIMEOUT_MS = 6000; // Auto-reset & retry if not connected in 6s
 
       const BROKERS = [
         {
-          name: 'HiveMQ',
-          wss: 'wss://broker.hivemq.com:8884/mqtt',
-          ws: 'ws://broker.hivemq.com:8000/mqtt'
-        },
-        {
+          id: 'emqx',
           name: 'EMQX',
           wss: 'wss://broker.emqx.io:8084/mqtt',
           ws: 'ws://broker.emqx.io:8083/mqtt'
         },
         {
+          id: 'hivemq',
+          name: 'HiveMQ',
+          wss: 'wss://broker.hivemq.com:8884/mqtt',
+          ws: 'ws://broker.hivemq.com:8000/mqtt'
+        },
+        {
+          id: 'mosquitto',
           name: 'Mosquitto',
           wss: 'wss://test.mosquitto.org:8081',
           ws: 'ws://test.mosquitto.org:8080'
@@ -484,21 +500,35 @@
         { urls: 'stun:stun1.l.google.com:19302' }
       ];
 
+      function resolveBrokerIndex(bParam) {
+        if (!bParam) return 0; // EMQX default
+        const byId = BROKERS.findIndex((b) => b.id === String(bParam).toLowerCase());
+        if (byId !== -1) return byId;
+        const num = parseInt(bParam, 10);
+        if (!Number.isNaN(num) && BROKERS[num]) return num;
+        return 0;
+      }
+
       // =====================================================================
       // STATE
       // =====================================================================
       const params = new URLSearchParams(window.location.search);
       const urlRoomParam = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
-      const urlBrokerParam = parseInt(params.get('b'), 10);
+      const urlSidParam = (params.get('sid') || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 12);
+      const urlBrokerRaw = params.get('b');
 
       const state = {
         peerId: 'dd_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
         myDevice: detectDeviceInfo(),
         myRoomCode: generateRoomCode(),
-        activeRoomCode: null, // the room we are currently joined/listening to (either myRoomCode or remote code)
-        isJoiner: false,      // true if user entered/scanned someone else's room
-        brokerIndex: (!Number.isNaN(urlBrokerParam) && BROKERS[urlBrokerParam]) ? urlBrokerParam : 0,
-        manualBrokerChosen: !Number.isNaN(urlBrokerParam),
+        mySessionId: generateSessionId(),
+        activeRoomCode: null,    // room we are currently joined/listening to
+        activeSessionId: null,   // sessionId bound to current room/handshake
+        isJoiner: false,         // true when connecting to another device's room
+        handshakeId: null,       // unique ID for current WebRTC handshake attempt
+        remoteHandshakeId: null, // peer's handshakeId accepted by host
+        brokerIndex: resolveBrokerIndex(urlBrokerRaw),
+        manualBrokerChosen: Boolean(urlBrokerRaw),
         mqttClient: null,
         mqttConnected: false,
         pc: null,
@@ -508,7 +538,8 @@
         pendingIceCandidates: [],
         p2pConnected: false,
         heartbeatTimer: null,
-        presenceTimer: null,
+        helloTimer: null,
+        webrtcTimeoutTimer: null,
         brokerConnectTimer: null,
         soundEnabled: localStorage.getItem('dd_sound') !== '0',
         autoSave: localStorage.getItem('dd_autosave') !== '0',
@@ -527,6 +558,7 @@
         statusBadge: document.getElementById('statusBadge'),
         statusDot: document.getElementById('statusDot'),
         statusText: document.getElementById('statusText'),
+        reconnectBtn: document.getElementById('reconnectBtn'),
         myDeviceBadge: document.getElementById('myDeviceBadge'),
         roomCodeDisplay: document.getElementById('roomCodeDisplay'),
         qrContainer: document.getElementById('qrContainer'),
@@ -599,6 +631,19 @@
         return String(Math.floor(1000 + Math.random() * 9000));
       }
 
+      function generateSessionId() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+        let sid = '';
+        for (let i = 0; i < 6; i++) {
+          sid += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return sid;
+      }
+
+      function generateHandshakeId() {
+        return 'h_' + Math.random().toString(36).slice(2, 8);
+      }
+
       function formatSpacedCode(code) {
         return code.split('').join(' ');
       }
@@ -631,9 +676,8 @@
         const url = new URL(window.location.href);
         url.search = '';
         url.searchParams.set('room', state.myRoomCode);
-        if (state.brokerIndex !== 0) {
-          url.searchParams.set('b', String(state.brokerIndex));
-        }
+        url.searchParams.set('sid', state.mySessionId);
+        url.searchParams.set('b', BROKERS[state.brokerIndex].id);
         return url.toString();
       }
 
@@ -792,7 +836,7 @@
       }
 
       // =====================================================================
-      // MQTT SIGNALING (WITH AUTOMATIC FAILOVER)
+      // MQTT SIGNALING (EMQX DEFAULT, STRICT QOS 1 / RETAIN FALSE, SESSION FILTER)
       // =====================================================================
       function getBrokerUrl(broker) {
         const isPlainHttp = window.location.protocol === 'http:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
@@ -800,16 +844,54 @@
       }
 
       function getCurrentTopic() {
-        return `${TOPIC_PREFIX}${state.activeRoomCode}`;
+        return state.activeRoomCode ? `${TOPIC_PREFIX}${state.activeRoomCode}` : '';
       }
 
       function publishSignal(payload) {
-        if (!state.mqttClient || !state.mqttConnected) return;
+        if (!state.mqttClient || !state.mqttConnected || !state.activeRoomCode) return;
         try {
-          state.mqttClient.publish(getCurrentTopic(), JSON.stringify(payload), { qos: 0 });
+          state.mqttClient.publish(
+            getCurrentTopic(),
+            JSON.stringify(payload),
+            { retain: false, qos: 1 }
+          );
         } catch (err) {
           console.warn('MQTT publish error:', err);
         }
+      }
+
+      function stopHelloLoop() {
+        if (state.helloTimer) {
+          clearInterval(state.helloTimer);
+          state.helloTimer = null;
+        }
+      }
+
+      function startHelloLoop() {
+        stopHelloLoop();
+        if (!state.isJoiner || state.p2pConnected || !state.mqttConnected) return;
+        if (!state.handshakeId) {
+          state.handshakeId = generateHandshakeId();
+        }
+
+        const sendHello = () => {
+          if (!state.isJoiner || state.p2pConnected || !state.mqttConnected) {
+            stopHelloLoop();
+            return;
+          }
+          publishSignal({
+            type: 'HELLO',
+            sid: state.activeSessionId || null,
+            manual: !state.activeSessionId,
+            handshakeId: state.handshakeId,
+            from: state.peerId,
+            device: state.myDevice.label,
+            ts: Date.now()
+          });
+        };
+
+        sendHello();
+        state.helloTimer = setInterval(sendHello, HELLO_INTERVAL_MS);
       }
 
       function connectMqtt() {
@@ -828,25 +910,25 @@
           clientId: state.peerId + '_' + Math.random().toString(36).slice(2, 6),
           clean: true,
           connectTimeout: 6000,
-          reconnectPeriod: 4000,
-          keepalive: 30
+          reconnectPeriod: 3500,
+          keepalive: 25
         });
         state.mqttClient = client;
 
-        // Auto-failover if current broker doesn't connect within 6.5s
+        // Auto-failover if current broker doesn't connect within 6s
         clearTimeout(state.brokerConnectTimer);
         state.brokerConnectTimer = setTimeout(() => {
           if (!opened && !state.manualBrokerChosen && !state.p2pConnected) {
             const nextIndex = (state.brokerIndex + 1) % BROKERS.length;
             if (nextIndex !== state.brokerIndex) {
               state.brokerIndex = nextIndex;
-              el.brokerSelect.value = String(state.brokerIndex);
+              el.brokerSelect.value = BROKERS[state.brokerIndex].id;
               renderRoomAndQR();
               showToast(`Переключение на резервный брокер ${BROKERS[state.brokerIndex].name}...`, 'warn');
               connectMqtt();
             }
           }
-        }, 6500);
+        }, 6000);
 
         client.on('connect', () => {
           opened = true;
@@ -863,6 +945,7 @@
 
         client.on('offline', () => {
           state.mqttConnected = false;
+          stopHelloLoop();
           if (!state.p2pConnected) {
             setStatus('error', 'Нет связи с брокером сигналинга');
           }
@@ -884,85 +967,182 @@
           } catch {
             return;
           }
-          if (!msg || msg.from === state.peerId) return;
+          if (!msg || !msg.type || msg.from === state.peerId) return;
           if (msg.to && msg.to !== state.peerId) return;
+
+          // Strict sessionId filtering to prevent stale/sticky packets from breaking new sessions
+          if (state.activeSessionId) {
+            if (msg.sid) {
+              if (msg.sid !== state.activeSessionId) return;
+            } else {
+              // Only accept fresh manual HELLO (when user typed 4-digit code manually without ?sid)
+              const isFreshManualHello =
+                !state.isJoiner &&
+                msg.type === 'HELLO' &&
+                msg.manual === true &&
+                typeof msg.ts === 'number' &&
+                Math.abs(Date.now() - msg.ts) < 45000;
+              if (!isFreshManualHello) return;
+            }
+          } else {
+            // Manual joiner waiting for host's READY/OFFER to lock onto host's sessionId
+            if ((msg.type === 'READY' || msg.type === 'OFFER') && msg.sid && msg.to === state.peerId && msg.handshakeId === state.handshakeId) {
+              state.activeSessionId = msg.sid;
+            } else {
+              return;
+            }
+          }
+
           handleSignalMessage(msg);
         });
       }
 
       function cleanupMqtt() {
         clearTimeout(state.brokerConnectTimer);
-        clearInterval(state.presenceTimer);
-        state.presenceTimer = null;
+        state.brokerConnectTimer = null;
+        stopHelloLoop();
         state.mqttConnected = false;
         if (state.mqttClient) {
-          try { state.mqttClient.end(true); } catch (_) {}
+          try {
+            state.mqttClient.removeAllListeners();
+            state.mqttClient.end(true);
+          } catch (_) {}
           state.mqttClient = null;
         }
       }
 
       function subscribeActiveRoom() {
-        if (!state.mqttClient || !state.mqttConnected) return;
+        if (!state.mqttClient || !state.mqttConnected || !state.activeRoomCode) return;
         const topic = getCurrentTopic();
-        state.mqttClient.subscribe(topic, { qos: 0 }, (err) => {
+        state.mqttClient.subscribe(topic, { qos: 1 }, (err) => {
           if (err) {
             console.warn('Subscribe failed:', err);
             return;
           }
-          announceSelf();
-          clearInterval(state.presenceTimer);
-          state.presenceTimer = setInterval(() => {
-            if (!state.p2pConnected && state.mqttConnected) {
-              announceSelf();
-            }
-          }, 3000);
+          if (state.isJoiner && !state.p2pConnected) {
+            state.handshakeId = generateHandshakeId();
+            startHelloLoop();
+          }
         });
       }
 
-      function announceSelf() {
-        if (state.isJoiner) {
-          publishSignal({
-            type: 'hello',
-            from: state.peerId,
-            device: state.myDevice.label
-          });
-        } else {
-          publishSignal({
-            type: 'presence',
-            from: state.peerId,
-            device: state.myDevice.label
-          });
-        }
-      }
-
-      function switchRoom(newCode, asJoiner) {
+      function switchRoom(newCode, newSessionId, asJoiner) {
         const prevTopic = getCurrentTopic();
+        stopHelloLoop();
         if (state.mqttClient && state.mqttConnected && prevTopic) {
           try { state.mqttClient.unsubscribe(prevTopic); } catch (_) {}
         }
-        closePeerConnection(false);
+        forceResetWebRTC();
         state.activeRoomCode = newCode;
+        state.activeSessionId = newSessionId;
         state.isJoiner = asJoiner;
-        subscribeActiveRoom();
+        state.handshakeId = asJoiner ? generateHandshakeId() : null;
+        if (state.mqttConnected) {
+          subscribeActiveRoom();
+        }
         updateConnectionUI();
       }
 
       // =====================================================================
-      // WEBRTC P2P CONNECTION
+      // WEBRTC P2P CONNECTION (FORCED CLEANUP + 6S TIMEOUT AUTO-RECOVERY)
       // =====================================================================
-      function createPeerConnection(remoteId, remoteDevice) {
-        closePeerConnection(false);
+      function clearWebRtcTimeout() {
+        if (state.webrtcTimeoutTimer) {
+          clearTimeout(state.webrtcTimeoutTimer);
+          state.webrtcTimeoutTimer = null;
+        }
+      }
+
+      function startWebRtcTimeout() {
+        clearWebRtcTimeout();
+        state.webrtcTimeoutTimer = setTimeout(() => {
+          if (!state.p2pConnected) {
+            console.warn('WebRTC connection timeout (6s) — resetting and retrying');
+            handleWebRtcTimeout();
+          }
+        }, WEBRTC_CONNECT_TIMEOUT_MS);
+      }
+
+      function forceResetWebRTC() {
+        clearWebRtcTimeout();
+        clearInterval(state.heartbeatTimer);
+        state.heartbeatTimer = null;
+        state.p2pConnected = false;
+
+        if (state.dc) {
+          try {
+            state.dc.onopen = null;
+            state.dc.onclose = null;
+            state.dc.onerror = null;
+            state.dc.onmessage = null;
+            state.dc.close();
+          } catch (_) {}
+          state.dc = null;
+        }
+
+        if (state.pc) {
+          try {
+            state.pc.onicecandidate = null;
+            state.pc.oniceconnectionstatechange = null;
+            state.pc.onconnectionstatechange = null;
+            state.pc.ondatachannel = null;
+            state.pc.close();
+          } catch (_) {}
+          state.pc = null;
+        }
+
+        state.remotePeerId = null;
+        state.remoteDevice = null;
+        state.remoteHandshakeId = null;
+        state.pendingIceCandidates = [];
+        state.receivingFile = null;
+        state.isSending = false;
+      }
+
+      function handleWebRtcTimeout() {
+        const wasJoiner = state.isJoiner;
+        forceResetWebRTC();
+        updateConnectionUI();
+        if (wasJoiner && state.mqttConnected) {
+          state.handshakeId = generateHandshakeId();
+          showToast('WebRTC не ответил за 6с — повторная попытка...', 'warn');
+          startHelloLoop();
+        } else {
+          showToast('Таймаут ожидания WebRTC — сброс канала', 'warn');
+        }
+      }
+
+      function closePeerConnection(rearm = true) {
+        stopHelloLoop();
+        forceResetWebRTC();
+        updateConnectionUI();
+        if (rearm && state.mqttConnected) {
+          if (state.isJoiner) {
+            state.handshakeId = generateHandshakeId();
+            startHelloLoop();
+          }
+        }
+      }
+
+      function createPeerConnection(remoteId, remoteDevice, handshakeId) {
+        // Always force-close and null any previous RTCPeerConnection / DataChannel first
+        forceResetWebRTC();
+
         state.remotePeerId = remoteId;
         state.remoteDevice = remoteDevice || 'Устройство';
+        state.remoteHandshakeId = handshakeId || null;
         state.pendingIceCandidates = [];
 
         const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
         state.pc = pc;
 
         pc.onicecandidate = (e) => {
+          if (state.pc !== pc) return;
           if (e.candidate) {
             publishSignal({
-              type: 'ice',
+              type: 'ICE',
+              sid: state.activeSessionId,
+              handshakeId: state.remoteHandshakeId || state.handshakeId,
               from: state.peerId,
               to: state.remotePeerId,
               candidate: e.candidate
@@ -970,17 +1150,39 @@
           }
         };
 
+        const handleFailure = (reason) => {
+          if (state.pc !== pc) return;
+          console.warn('WebRTC state failure:', reason);
+          if (state.p2pConnected) {
+            showToast('P2P-соединение разорвано', 'warn');
+          }
+          closePeerConnection(true);
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (state.pc !== pc) return;
+          const st = pc.connectionState;
+          if (st === 'connected') {
+            clearWebRtcTimeout();
+          } else if (st === 'failed' || st === 'closed') {
+            handleFailure(st);
+          }
+        };
+
         pc.oniceconnectionstatechange = () => {
+          if (state.pc !== pc) return;
           const st = pc.iceConnectionState;
-          if (st === 'failed' || st === 'disconnected' || st === 'closed') {
-            if (state.p2pConnected) {
-              showToast('P2P-соединение разорвано', 'warn');
-            }
-            closePeerConnection(true);
+          if (st === 'connected' || st === 'completed') {
+            clearWebRtcTimeout();
+          } else if (st === 'failed' || st === 'closed') {
+            handleFailure(st);
+          } else if (st === 'disconnected' && !state.p2pConnected) {
+            handleFailure('disconnected-before-open');
           }
         };
 
         pc.ondatachannel = (e) => {
+          if (state.pc !== pc) return;
           setupDataChannel(e.channel);
         };
 
@@ -993,8 +1195,10 @@
         dc.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
 
         dc.onopen = () => {
+          if (state.dc !== dc) return;
+          clearWebRtcTimeout();
+          stopHelloLoop();
           state.p2pConnected = true;
-          clearInterval(state.presenceTimer);
           updateConnectionUI();
           playSound('connect');
           showToast(`Прямой канал P2P установлен (${state.remoteDevice || 'Собеседник'})`, 'success');
@@ -1013,6 +1217,7 @@
         };
 
         dc.onclose = () => {
+          if (state.dc !== dc) return;
           if (state.p2pConnected) {
             showToast('Канал передачи закрыт', 'info');
           }
@@ -1028,62 +1233,74 @@
         };
       }
 
-      function closePeerConnection(reannounce = true) {
-        clearInterval(state.heartbeatTimer);
-        state.heartbeatTimer = null;
-        state.p2pConnected = false;
-
-        if (state.dc) {
-          try { state.dc.close(); } catch (_) {}
-          state.dc = null;
-        }
-        if (state.pc) {
-          try { state.pc.close(); } catch (_) {}
-          state.pc = null;
-        }
-        state.remotePeerId = null;
-        state.remoteDevice = null;
-        state.pendingIceCandidates = [];
-        state.receivingFile = null;
-        state.isSending = false;
-
-        updateConnectionUI();
-        if (reannounce && state.mqttConnected) {
-          subscribeActiveRoom();
-        }
-      }
-
       async function handleSignalMessage(msg) {
         try {
-          if (msg.type === 'hello') {
-            // Host receives joiner's hello -> reply with hello-ack so joiner starts offer
-            if (!state.isJoiner && !state.p2pConnected) {
+          if (msg.type === 'HELLO') {
+            // Host handles incoming HELLO from phone/joiner
+            if (state.isJoiner) return;
+
+            // If we are already connected with this exact handshake, ignore duplicate HELLO
+            if (state.p2pConnected && state.remotePeerId === msg.from && state.remoteHandshakeId === msg.handshakeId) {
+              return;
+            }
+
+            // If same peer & same handshakeId is currently in progress and Offer already built, re-send READY + OFFER
+            if (
+              state.pc &&
+              !state.p2pConnected &&
+              state.remotePeerId === msg.from &&
+              state.remoteHandshakeId === msg.handshakeId &&
+              state.pc.localDescription &&
+              state.pc.signalingState === 'have-local-offer'
+            ) {
               publishSignal({
-                type: 'hello-ack',
+                type: 'READY',
+                sid: state.activeSessionId,
+                handshakeId: msg.handshakeId,
                 from: state.peerId,
                 to: msg.from,
                 device: state.myDevice.label
               });
-            } else if (state.isJoiner && !state.p2pConnected && state.peerId > msg.from) {
-              // Edge case: two joiners in same room -> tie-break via peerId
-              await initiateOffer(msg.from, msg.device);
+              publishSignal({
+                type: 'OFFER',
+                sid: state.activeSessionId,
+                handshakeId: msg.handshakeId,
+                from: state.peerId,
+                to: msg.from,
+                device: state.myDevice.label,
+                sdp: state.pc.localDescription
+              });
+              return;
             }
+
+            // Start a completely fresh WebRTC connection & send READY + OFFER
+            await initiateHostOffer(msg.from, msg.device, msg.handshakeId);
           }
-          else if (msg.type === 'presence' || msg.type === 'hello-ack') {
-            // Joiner sees host -> initiate WebRTC offer
-            if (state.isJoiner && !state.p2pConnected && (!state.pc || state.remotePeerId !== msg.from)) {
-              await initiateOffer(msg.from, msg.device);
-            }
+          else if (msg.type === 'READY') {
+            // Phone/Joiner stops sending HELLO once Host replies READY
+            if (!state.isJoiner || msg.handshakeId !== state.handshakeId) return;
+            stopHelloLoop();
+            state.remotePeerId = msg.from;
+            state.remoteDevice = msg.device || 'Устройство';
+            setStatus('connecting', 'Хост готов, запуск WebRTC...');
           }
-          else if (msg.type === 'offer') {
-            if (state.p2pConnected) return;
-            const pc = createPeerConnection(msg.from, msg.device);
+          else if (msg.type === 'OFFER') {
+            if (!state.isJoiner || msg.handshakeId !== state.handshakeId) return;
+            if (state.p2pConnected && state.remotePeerId === msg.from && state.remoteHandshakeId === msg.handshakeId) return;
+
+            stopHelloLoop();
+            const pc = createPeerConnection(msg.from, msg.device, msg.handshakeId);
+            startWebRtcTimeout();
+
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
             await flushIceQueue(pc);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
+
             publishSignal({
-              type: 'answer',
+              type: 'ANSWER',
+              sid: state.activeSessionId,
+              handshakeId: msg.handshakeId,
               from: state.peerId,
               to: msg.from,
               device: state.myDevice.label,
@@ -1091,13 +1308,14 @@
             });
             setStatus('connecting', 'Установка прямого WebRTC...');
           }
-          else if (msg.type === 'answer') {
-            if (!state.pc || msg.from !== state.remotePeerId) return;
+          else if (msg.type === 'ANSWER') {
+            if (!state.pc || msg.from !== state.remotePeerId || msg.handshakeId !== state.remoteHandshakeId) return;
             await state.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
             await flushIceQueue(state.pc);
           }
-          else if (msg.type === 'ice') {
-            if (!state.pc || msg.from !== state.remotePeerId) return;
+          else if (msg.type === 'ICE') {
+            const expectedHid = state.remoteHandshakeId || state.handshakeId;
+            if (!state.pc || msg.from !== state.remotePeerId || (msg.handshakeId && msg.handshakeId !== expectedHid)) return;
             const cand = new RTCIceCandidate(msg.candidate);
             if (state.pc.remoteDescription && state.pc.remoteDescription.type) {
               await state.pc.addIceCandidate(cand);
@@ -1105,7 +1323,7 @@
               state.pendingIceCandidates.push(cand);
             }
           }
-          else if (msg.type === 'bye') {
+          else if (msg.type === 'BYE') {
             if (msg.from === state.remotePeerId) {
               showToast('Собеседник отключился', 'info');
               closePeerConnection(true);
@@ -1116,14 +1334,32 @@
         }
       }
 
-      async function initiateOffer(targetPeerId, targetDevice) {
-        const pc = createPeerConnection(targetPeerId, targetDevice);
+      async function initiateHostOffer(targetPeerId, targetDevice, handshakeId) {
+        const pc = createPeerConnection(targetPeerId, targetDevice, handshakeId);
         const dc = pc.createDataChannel('directdrop', { ordered: true });
         setupDataChannel(dc);
+        startWebRtcTimeout();
+
+        // Notify joiner immediately that host is awake & ready
+        publishSignal({
+          type: 'READY',
+          sid: state.activeSessionId,
+          handshakeId,
+          from: state.peerId,
+          to: targetPeerId,
+          device: state.myDevice.label
+        });
+
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
+
+        // Guard in case connection was reset during async createOffer
+        if (state.pc !== pc) return;
+
         publishSignal({
-          type: 'offer',
+          type: 'OFFER',
+          sid: state.activeSessionId,
+          handshakeId,
           from: state.peerId,
           to: targetPeerId,
           device: state.myDevice.label,
@@ -1713,11 +1949,47 @@
         showToast('Ссылка скопирована', 'success');
       });
 
+      function resetAndReconnectAll() {
+        if (state.p2pConnected && state.mqttConnected && state.remotePeerId) {
+          publishSignal({
+            type: 'BYE',
+            sid: state.activeSessionId,
+            from: state.peerId,
+            to: state.remotePeerId
+          });
+        }
+        stopHelloLoop();
+        forceResetWebRTC();
+        cleanupMqtt();
+
+        state.myRoomCode = generateRoomCode();
+        state.mySessionId = generateSessionId();
+        state.activeRoomCode = state.myRoomCode;
+        state.activeSessionId = state.mySessionId;
+        state.isJoiner = false;
+        state.handshakeId = null;
+        el.targetCodeInput.value = '';
+
+        if (window.location.search) {
+          try {
+            window.history.replaceState({}, '', window.location.pathname);
+          } catch (_) {}
+        }
+
+        renderRoomAndQR();
+        updateConnectionUI();
+        connectMqtt();
+        showToast(`Сессия сброшена. Новый код: ${state.myRoomCode}`, 'info');
+      }
+
+      el.reconnectBtn.addEventListener('click', resetAndReconnectAll);
+
       el.newCodeBtn.addEventListener('click', () => {
         state.myRoomCode = generateRoomCode();
+        state.mySessionId = generateSessionId();
         renderRoomAndQR();
         if (!state.p2pConnected || !state.isJoiner) {
-          switchRoom(state.myRoomCode, false);
+          switchRoom(state.myRoomCode, state.mySessionId, false);
         }
         showToast(`Создан новый код комнаты: ${state.myRoomCode}`, 'info');
       });
@@ -1729,9 +2001,13 @@
       el.connectForm.addEventListener('submit', (e) => {
         e.preventDefault();
         if (state.p2pConnected) {
-          publishSignal({ type: 'bye', from: state.peerId, to: state.remotePeerId });
-          closePeerConnection(false);
-          switchRoom(state.myRoomCode, false);
+          publishSignal({
+            type: 'BYE',
+            sid: state.activeSessionId,
+            from: state.peerId,
+            to: state.remotePeerId
+          });
+          switchRoom(state.myRoomCode, state.mySessionId, false);
           showToast('Отключено от собеседника', 'info');
           return;
         }
@@ -1745,7 +2021,8 @@
           showToast('Это ваш собственный код. Введите код с другого устройства.', 'warn');
           return;
         }
-        switchRoom(code, true);
+        const matchedSid = (code === urlRoomParam && urlSidParam) ? urlSidParam : null;
+        switchRoom(code, matchedSid, true);
         showToast(`Подключаемся к комнате #${code}...`, 'info');
       });
 
@@ -1876,9 +2153,9 @@
       el.qrModal.addEventListener('click', (e) => { if (e.target === el.qrModal) closeQrModal(); });
 
       // Help / Broker Settings Modal
-      el.brokerSelect.value = String(state.brokerIndex);
+      el.brokerSelect.value = BROKERS[state.brokerIndex].id;
       el.brokerSelect.addEventListener('change', () => {
-        state.brokerIndex = parseInt(el.brokerSelect.value, 10) || 0;
+        state.brokerIndex = resolveBrokerIndex(el.brokerSelect.value);
         state.manualBrokerChosen = true;
         renderRoomAndQR();
         closePeerConnection(false);
@@ -1900,7 +2177,12 @@
 
       window.addEventListener('beforeunload', () => {
         if (state.p2pConnected && state.mqttConnected) {
-          publishSignal({ type: 'bye', from: state.peerId, to: state.remotePeerId });
+          publishSignal({
+            type: 'BYE',
+            sid: state.activeSessionId,
+            from: state.peerId,
+            to: state.remotePeerId
+          });
         }
       });
 
@@ -1912,12 +2194,15 @@
 
       if (/^\d{4}$/.test(urlRoomParam) && urlRoomParam !== state.myRoomCode) {
         state.activeRoomCode = urlRoomParam;
+        state.activeSessionId = urlSidParam || null;
         state.isJoiner = true;
+        state.handshakeId = generateHandshakeId();
         el.targetCodeInput.value = urlRoomParam;
-        // Clean URL parameter slightly? Keep it or leave it — leaving it is fine for reload, or clean? Leaving is fine.
       } else {
         state.activeRoomCode = state.myRoomCode;
+        state.activeSessionId = state.mySessionId;
         state.isJoiner = false;
+        state.handshakeId = null;
       }
 
       updateConnectionUI();
